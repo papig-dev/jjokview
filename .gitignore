@@ -1,0 +1,8 @@
+build/
+*.xcodeproj/
+.DS_Store
+xcuserdata/
+
+# 로컬 전용 기획 메모
+ANALYSIS.md
+research/
