@@ -510,6 +510,14 @@ final class CoreTests: XCTestCase {
         w.layoutIfNeeded()
         XCTAssertEqual(w.contentLayoutRect.width, 520, accuracy: 1)
     }
+
+    /// 그림은 암호가 없고 메모 하나만 암호인 CBZ. 0.2.0은 그냥 열었다 — 암호를 묻으면 안 된다.
+    func testMixedEncryptionCBZOpensWithoutPassword() throws {
+        let url = Bundle(for: Self.self).url(forResource: "mixed", withExtension: "cbz")!
+        let book = try BookLoader.load(.archive(url), cache: ArchiveCache())
+        XCTAssertEqual(book.pages.map(\.name), ["01.png", "02.png"])
+        XCTAssertNotNil(ImagePipeline.size(of: try book.pages[1].data()))
+    }
 }
 
 /// 재현 가능한 난수(퍼징 실패를 같은 입력으로 다시 볼 수 있게).

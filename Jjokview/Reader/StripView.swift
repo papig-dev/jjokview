@@ -64,7 +64,8 @@ final class StripScrollView: NSScrollView {
         columnWidth = max(columnWidth.rounded(), 100)
         var y: CGFloat = 0
         frames = sizes.map { s in
-            let s = s ?? fallback
+            var s = s ?? fallback
+            if !(s.width > 0 && s.height > 0 && s.width.isFinite && s.height.isFinite) { s = CGSize(width: 690, height: 1600) }
             // 화면 픽셀 단위로 반올림해 인접 조각의 경계가 정확히 맞닿게 한다.
             let h = ((columnWidth * s.height / s.width) * backing).rounded() / backing
             defer { y += h }

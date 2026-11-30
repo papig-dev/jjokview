@@ -185,6 +185,8 @@ final class SpreadScrollView: NSScrollView {
         // 각 부분을 높이 1000 기준 폭으로 바꿔 나란히 놓는다.
         let sizes: [CGSize] = view.map { part in
             var s = controller.pipeline.knownSize(book: book, page: part.page) ?? CGSize(width: 700, height: 1000)
+            // 크기가 0이거나 무한이면 나눗셈이 NaN이 되어 Int(NaN)에서 죽는다(조작된 PDF).
+            if !(s.width > 0 && s.height > 0 && s.width.isFinite && s.height.isFinite) { s = CGSize(width: 700, height: 1000) }
             if part.half != .full { s.width /= 2 }
             return s
         }

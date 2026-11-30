@@ -364,6 +364,7 @@ final class ReaderController: ObservableObject {
         if settings.layout == .vertical {
             verticalAnchor = (p, 0)
             verticalAtEnd = false
+            pendingAnchor = nil
             savePosition()
             onDisplayChange?()
         } else {
@@ -469,6 +470,7 @@ final class ReaderController: ObservableObject {
         if page != verticalAnchor.page { pendingVolume = nil }
         verticalAnchor = (page, offset)
         verticalAtEnd = atEnd
+        pendingAnchor = nil
         savePosition()
         objectWillChange.send()
     }
@@ -481,7 +483,11 @@ final class ReaderController: ObservableObject {
         edit(&settings)
         if let book { store.setSettings(settings, forSeries: book.seriesKey) }
         relayout(keeping: anchor)
-        if settings.layout == .vertical, !wasVertical, let a = anchor, let book { verticalAnchor = (a.resolve(in: book).index, 0) }
+        if settings.layout == .vertical, !wasVertical, let a = anchor, let book {
+            verticalAnchor = (a.resolve(in: book).index, 0)
+            verticalAtEnd = false
+            pendingAnchor = nil   // 세로에서 움직인 뒤 돌아왔을 때 예전 반쪽 위치로 튀지 않게
+        }
         onDisplayChange?()
     }
 
@@ -591,6 +597,8 @@ final class ReaderController: ObservableObject {
         let (index, exact) = bookmark.anchor.resolve(in: book)
         if settings.layout == .vertical {
             verticalAnchor = (index, bookmark.anchor.offset)
+            verticalAtEnd = false   // 맨 아래에서 북마크로 올라가도 "다 읽음"이 남아 저장되던 문제
+            pendingAnchor = nil
             onDisplayChange?()
         } else {
             let part = PagePart(page: index, half: bookmark.anchor.half)

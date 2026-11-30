@@ -127,7 +127,7 @@ final class ImagePipeline {
         sizeLock.lock()
         if let s = sizes[book.cacheKey]?[page] { sizeLock.unlock(); return s }
         sizeLock.unlock()
-        if let s = book.pages[page].intrinsicSize {
+        if let s = book.pages[page].intrinsicSize, s.width > 0, s.height > 0, s.width.isFinite, s.height.isFinite {
             sizeLock.lock(); sizes[book.cacheKey, default: [:]][page] = s; sizeLock.unlock()
             return s
         }

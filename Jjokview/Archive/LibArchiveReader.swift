@@ -66,10 +66,19 @@ final class LibArchiveReader {
             // 7z 헤더 암호화, RAR 헤더 암호화 등: 목록부터 못 읽는다.
             throw ArchivePasswordError.unsupported(file: url.lastPathComponent)
         }
-        if let encrypted = entries.first(where: \.isEncrypted) {
+        let encryptedEntries = entries.filter(\.isEncrypted)
+        if !encryptedEntries.isEmpty {
             guard passphrase != nil else { throw ArchivePasswordError.unsupported(file: url.lastPathComponent) }
             // ZipCrypto는 암호 확인 바이트가 1바이트라 틀린 암호도 1/256로 통과한다. CRC까지 보려고 끝까지 푼다.
-            do { _ = try Self.readEntry(self.parts, passphrase: passphrase, index: encrypted.index) }
+            // 크기 0인 엔트리는 CRC가 늘 맞으니 피하고, 그림 중 가장 작은 것을 고른다.
+            let sized = encryptedEntries.filter { $0.size != 0 }
+            let images = sized.filter { ImageFiles.isImage($0.utf8Name ?? String(decoding: $0.rawName, as: UTF8.self)) }
+            let probe = (images.isEmpty ? sized : images).min { $0.size < $1.size } ?? encryptedEntries[0]
+            do { _ = try Self.readEntry(self.parts, passphrase: passphrase, index: probe.index) }
+            catch ReaderError.open(let message) where message.lowercased().contains("unsupported") {
+                // 지원하지 않는 압축 방식(Deflate64, PKWARE 강한 암호화 등)은 암호 문제가 아니다. 다시 물으면 끝없이 묻는다.
+                throw ReaderError.open(message)
+            }
             catch { throw ReaderError.wrongPassword }
         }
     }

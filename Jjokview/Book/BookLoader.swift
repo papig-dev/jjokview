@@ -347,7 +347,11 @@ enum BookLoader {
 
     /// 암호 걸린 이미지 엔트리가 있으면 libarchive로 풀 준비를 한다(암호가 없거나 틀리면 ArchivePasswordError). 없으면 nil.
     private static func decryptor(for z: ZipArchive, url: URL, fingerprint: String, cache: ArchiveCache) throws -> ZipDecryptor? {
-        guard z.entries.contains(where: { $0.isEncrypted && !$0.isDirectory }) else { return nil }
+        // 그림 쪽이 암호일 때만 암호를 묻는다. 그림은 그대로이고 메모(txt) 하나만 암호인 CBZ는 0.2.0처럼 그냥 연다.
+        let enc = FilenameDecoder.detect(z.entries.map(rawName))
+        guard z.entries.contains(where: {
+            $0.isEncrypted && !$0.isDirectory && ImageFiles.isImage(FilenameDecoder.decode(rawName($0), using: enc))
+        }) else { return nil }
         let reader = try cache.encryptedZip(url, key: fingerprint.replacingOccurrences(of: ":", with: "_"), passwordKey: fingerprint)
         return ZipDecryptor(reader: reader, zip: z)
     }

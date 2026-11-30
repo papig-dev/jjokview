@@ -242,9 +242,6 @@ int jv_rar_read_header(jv_rar *r, jv_rar_entry *e) {
             code = RARReadHeaderEx(r->handle, &r->header);
         }
         if (code != ERAR_SUCCESS) return finish(r, code);
-        // Comic archives use 4–256 MB dictionaries. unrar's own limit is 4 GB; a crafted header asking for more
-        // than 1 GB would only make us allocate a huge window. Treat it as unreadable.
-        if (r->header.DictSize > (1u << 20)) return ERAR_NO_MEMORY;   // DictSize is in KB
 
         r->nameBuffer.back() = 0;
         const wchar_t *w = r->nameBuffer[0] ? r->nameBuffer.data() : r->header.FileNameW;
@@ -287,6 +284,9 @@ int jv_rar_extract(jv_rar *r, uint64_t maxBytes, uint8_t **data, size_t *length)
     *length = 0;
     try {
         r->resetSink();
+        // Comic archives use 4-256 MB dictionaries; unrar's own limit is 4 GB. A crafted header asking for more than
+        // 1 GB would only make unrar allocate a huge window. Refuse this entry (listing goes on, other pages still open).
+        if (r->header.DictSize > (1u << 20)) return JV_RAR_NO_MEMORY;   // DictSize is in KB
         r->collecting = true;
         r->limit = maxBytes;
         uint64_t expected = (uint64_t)r->header.UnpSize | (uint64_t)r->header.UnpSizeHigh << 32;

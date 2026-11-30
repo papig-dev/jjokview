@@ -237,4 +237,26 @@ final class UnrarTests: XCTestCase {
         t.start()
         wait(for: [done], timeout: 60)
     }
+
+    /// RAR4는 암호 확인 값이 없다. 크기 0인 암호 엔트리로 확인하면 CRC가 늘 맞아 틀린 암호가 통과했고,
+    /// 그 암호를 기억해 다시 묻지도 않았다. 확인은 크기 있는 그림으로 한다.
+    func testRAR4WrongPasswordIsNotAcceptedViaEmptyEntry() throws {
+        ArchivePasswords.shared.removeAll()
+        defer { ArchivePasswords.shared.removeAll() }
+        let url = try copy(["rar4_emptyprobe.rar"])[0]   // 00empty.txt(0바이트) + 01.png + 02.png, 암호 "pw"
+        let cache = ArchiveCache()
+        var key = ""
+        XCTAssertThrowsError(try BookLoader.load(.archive(url), cache: cache)) {
+            guard case ArchivePasswordError.required(_, let k) = $0 else { return XCTFail("\($0)") }
+            key = k
+        }
+        ArchivePasswords.shared.setEntered("wrong", for: key)
+        XCTAssertThrowsError(try BookLoader.load(.archive(url), cache: cache)) {
+            guard case ArchivePasswordError.incorrect = $0 else { return XCTFail("\($0)") }
+        }
+        ArchivePasswords.shared.setEntered("pw", for: key)
+        let book = try BookLoader.load(.archive(url), cache: cache)
+        XCTAssertEqual(book.pages.count, 2)
+        for p in book.pages { XCTAssertNotNil(ImagePipeline.size(of: try p.data())) }
+    }
 }

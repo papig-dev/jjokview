@@ -153,8 +153,11 @@ final class UnrarReader {
         }
 
         // 암호 확인: solid는 앞에서 첫 암호 엔트리(앞을 푸는 비용이 적다), 아니면 가장 작은 암호 엔트리.
-        let encrypted = entries.filter(\.isEncrypted)
-        if let probe = isSolid ? encrypted.first : encrypted.min(by: { $0.size < $1.size }) {
+        // 크기 0인 엔트리는 데이터가 없어 CRC가 늘 맞는다(RAR4는 암호 확인 값이 없어 틀린 암호가 통과했다).
+        let encrypted = entries.filter { $0.isEncrypted && $0.size > 0 }
+        let images = encrypted.filter { ImageFiles.isImage($0.utf8Name ?? String(decoding: $0.rawName, as: UTF8.self)) }
+        let pool = images.isEmpty ? encrypted : images
+        if let probe = isSolid ? pool.first : pool.min(by: { $0.size < $1.size }) {
             do { _ = try Self.readEntry(self.parts, password: password, index: probe.index) }
             catch ReaderError.open(let c) where c == JV_RAR_BAD_DATA || c == JV_RAR_BAD_PASSWORD { throw ReaderError.wrongPassword }
         }

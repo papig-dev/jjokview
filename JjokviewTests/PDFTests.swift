@@ -131,6 +131,43 @@ final class PDFTests: XCTestCase {
         XCTAssertTrue(hasRed(page))
     }
 
+    /// 원본 JPEG을 그대로 꺼내는 지름길은 "이미지 하나를 쪽 전체에"일 때만. 위에 글자·도형을 겹치거나 일부에만 그리면 렌더링한다.
+    func testScanShortcutRespectsOverlayAndPlacement() throws {
+        let j = jpeg(width: 500, height: 700, gray: 0.9)
+        let img = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(j as CFData, nil)!, 0, nil)!
+        func pdf(_ draw: (CGContext, CGRect) -> Void) -> URL {
+            let url = tmpURL("o.pdf")
+            var box = CGRect(x: 0, y: 0, width: 500, height: 700)
+            let ctx = CGContext(url as CFURL, mediaBox: &box, nil)!
+            ctx.beginPage(mediaBox: &box); draw(ctx, box); ctx.endPage(); ctx.closePDF()
+            return url
+        }
+        let overlay = pdf { c, b in
+            c.draw(img, in: b)
+            c.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1)); c.fill(CGRect(x: 10, y: 10, width: 100, height: 100))
+        }
+        let quarter = pdf { c, b in c.draw(img, in: CGRect(x: 0, y: 0, width: b.width / 2, height: b.height / 2)) }
+        let full = pdf { c, b in c.draw(img, in: b) }
+        func data(_ url: URL) throws -> Data { try BookLoader.load(.archive(url), cache: ArchiveCache()).pages[0].data() }
+        XCTAssertEqual(try data(full), j, "쪽 전체 이미지 하나 → 원본 그대로")
+        XCTAssertNotEqual(try data(overlay), j, "겹친 도형이 사라지면 안 된다")
+        XCTAssertTrue(hasRed(ImagePipeline.decode(try data(overlay), maxPixel: 128)!))
+        XCTAssertNotEqual(try data(quarter), j, "일부에만 그린 이미지를 쪽 전체로 키우면 안 된다")
+    }
+
+    /// 아주 가는 쪽(10000×1)은 렌더 크기 한 변이 0이 되어 배치 계산 NaN → Int(NaN)으로 앱이 죽었다.
+    func testThinPageHasNonZeroSize() throws {
+        for size in [CGSize(width: 10000, height: 1), CGSize(width: 1, height: 10000)] {
+            let url = tmpURL("thin.pdf")
+            var box = CGRect(origin: .zero, size: size)
+            let ctx = CGContext(url as CFURL, mediaBox: &box, nil)!
+            ctx.beginPage(mediaBox: &box); ctx.fill(box); ctx.endPage(); ctx.closePDF()
+            let book = try BookLoader.load(.archive(url), cache: ArchiveCache())
+            let s = try XCTUnwrap(book.pages[0].intrinsicSize)
+            XCTAssertGreaterThanOrEqual(s.width, 1); XCTAssertGreaterThanOrEqual(s.height, 1)
+        }
+    }
+
     private func hasRed(_ image: CGImage) -> Bool {
         let w = image.width, h = image.height
         var px = [UInt8](repeating: 0, count: w * h * 4)

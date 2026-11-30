@@ -108,11 +108,13 @@ final class PDFSource {
         if page.rotationAngle % 180 != 0 { swap(&w, &h) }
         var scale = renderLongSide / max(w, h)
         if w * h * scale * scale > maxRenderPixels { scale = (maxRenderPixels / (w * h)).squareRoot() }
-        return CGSize(width: (w * scale).rounded(), height: (h * scale).rounded())
+        // 아주 가는 쪽(10000×1 등)은 한 변이 0으로 반올림돼 배치 계산이 NaN이 되어 앱이 죽었다. 최소 1px.
+        return CGSize(width: max((w * scale).rounded(), 1), height: max((h * scale).rounded(), 1))
     }
 
     /// 스캔 PDF인지: 회전 없음, 이미지 XObject가 정확히 하나(폼 XObject 없음), DCT(JPEG) 압축, 마스크·디코드 배열 없음,
-    /// 이미지 비율이 쪽 비율과 2% 안. 하나라도 어긋나면 그린다(겹친 글자·잘림이 사라지면 안 되므로 보수적으로).
+    /// 일반 색 공간, 이미지 비율이 쪽 비율과 2% 안, **쪽 내용이 그 이미지를 쪽 전체에 그리기만 함**(글자·도형·잘라내기 없음),
+    /// JPEG에 EXIF 회전 없음. 하나라도 어긋나면 그린다(겹친 글자·잘림이 사라지면 안 되므로 보수적으로).
     static func embeddedJPEG(_ page: CGPDFPage) -> (CGPDFStreamRef, CGSize)? {
         guard page.rotationAngle % 360 == 0, let resources = resources(of: page) else { return nil }
         var xobjects: CGPDFDictionaryRef?
@@ -144,7 +146,80 @@ final class PDFSource {
         guard box.width > 0, box.height > 0 else { return nil }
         let imageRatio = CGFloat(w) / CGFloat(h), pageRatio = box.width / box.height
         guard abs(imageRatio / pageRatio - 1) < 0.02 else { return nil }
+        guard plainColorSpace(dict), drawsOnlyOneFullPageImage(page, box: box) else { return nil }
+        // EXIF 회전이 든 JPEG: PDF 렌더러는 무시하지만 ImageIO는 적용해 옆으로 누운 쪽이 된다.
+        var format = CGPDFDataFormat.raw
+        guard let jpeg = CGPDFStreamCopyData(stream, &format) as Data?, format == .jpegEncoded,
+              let src = CGImageSourceCreateWithData(jpeg as CFData, nil) else { return nil }
+        let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any]
+        if let o = props?[kCGImagePropertyOrientation] as? Int, o != 1 { return nil }
         return (stream, CGSize(width: Int(w), height: Int(h)))
+    }
+
+    /// DeviceGray/RGB/CMYK 또는 ICCBased. Separation·DeviceN·Indexed·Lab은 JPEG 바이트만으로 같은 색이 안 나온다.
+    private static func plainColorSpace(_ dict: CGPDFDictionaryRef) -> Bool {
+        var name: UnsafePointer<CChar>?
+        if CGPDFDictionaryGetName(dict, "ColorSpace", &name), let name {
+            return ["DeviceGray", "DeviceRGB", "DeviceCMYK"].contains(String(cString: name))
+        }
+        var array: CGPDFArrayRef?
+        if CGPDFDictionaryGetArray(dict, "ColorSpace", &array), let array {
+            var first: UnsafePointer<CChar>?
+            return CGPDFArrayGetName(array, 0, &first) && first.map { String(cString: $0) } == "ICCBased"
+        }
+        return true   // 없으면 JPEG 자체 색 공간
+    }
+
+    /// 쪽 내용 스트림을 훑어, 그리기가 이미지 XObject 한 번(`Do`)뿐이고 그 이미지가 뒤집힘 없이 쪽(crop box) 전체를 덮는지 본다.
+    /// 글자(BT/Tj), 도형 칠·선(f/S…), 셰이딩(sh), 인라인 이미지(BI), 잘라내기(W)가 하나라도 있으면 false.
+    private static func drawsOnlyOneFullPageImage(_ page: CGPDFPage, box: CGRect) -> Bool {
+        final class State {
+            var ctm = CGAffineTransform.identity
+            var stack: [CGAffineTransform] = []
+            var draws = 0
+            var bad = false
+            var placed: CGAffineTransform?
+        }
+        let state = State()
+        guard let table = CGPDFOperatorTableCreate() else { return false }
+        let reject: CGPDFOperatorCallback = { _, info in
+            Unmanaged<State>.fromOpaque(info!).takeUnretainedValue().bad = true
+        }
+        for op in ["BT", "Tj", "TJ", "'", "\"", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "sh", "BI", "W", "W*", "d0", "d1"] {
+            CGPDFOperatorTableSetCallback(table, op, reject)
+        }
+        CGPDFOperatorTableSetCallback(table, "q") { _, info in
+            let st = Unmanaged<State>.fromOpaque(info!).takeUnretainedValue()
+            st.stack.append(st.ctm)
+        }
+        CGPDFOperatorTableSetCallback(table, "Q") { _, info in
+            let st = Unmanaged<State>.fromOpaque(info!).takeUnretainedValue()
+            if let t = st.stack.popLast() { st.ctm = t } else { st.bad = true }
+        }
+        CGPDFOperatorTableSetCallback(table, "cm") { scanner, info in
+            let st = Unmanaged<State>.fromOpaque(info!).takeUnretainedValue()
+            var v = [CGPDFReal](repeating: 0, count: 6)
+            for i in (0..<6).reversed() where !CGPDFScannerPopNumber(scanner, &v[i]) { st.bad = true; return }
+            st.ctm = CGAffineTransform(a: v[0], b: v[1], c: v[2], d: v[3], tx: v[4], ty: v[5]).concatenating(st.ctm)
+        }
+        CGPDFOperatorTableSetCallback(table, "Do") { _, info in
+            let st = Unmanaged<State>.fromOpaque(info!).takeUnretainedValue()
+            st.draws += 1
+            st.placed = st.ctm
+        }
+        let content = CGPDFContentStreamCreateWithPage(page)
+        let scanner = CGPDFScannerCreate(content, table, Unmanaged.passUnretained(state).toOpaque())
+        let ok = CGPDFScannerScan(scanner)
+        CGPDFScannerRelease(scanner)
+        CGPDFContentStreamRelease(content)
+        CGPDFOperatorTableRelease(table)
+        guard ok, !state.bad, state.draws == 1, let m = state.placed else { return false }
+        // 이미지 단위 정사각형 → 쪽 좌표. 회전·기울임·뒤집힘 없이(b, c ≈ 0, a, d > 0) crop box를 1% 안으로 덮어야 한다.
+        guard abs(m.b) < 1e-3 * abs(m.a), abs(m.c) < 1e-3 * abs(m.d), m.a > 0, m.d > 0 else { return false }
+        let rect = CGRect(x: m.tx, y: m.ty, width: m.a, height: m.d)
+        let tolX = box.width * 0.01, tolY = box.height * 0.01
+        return abs(rect.minX - box.minX) <= tolX && abs(rect.maxX - box.maxX) <= tolX
+            && abs(rect.minY - box.minY) <= tolY && abs(rect.maxY - box.maxY) <= tolY
     }
 
     /// 쪽의 Resources. 쪽에 없으면 부모(Pages 노드)에서 물려받는다.
