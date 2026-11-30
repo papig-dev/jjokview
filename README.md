@@ -5,7 +5,7 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 
 - Apple Silicon(M1 이상), macOS 14 이상 / Apple silicon (M1 or later), macOS 14 or later
 - 한국어·영어 / Korean and English
-- MIT 라이선스 / MIT License
+- MIT 라이선스(`ThirdParty/unrar/` 제외) / MIT License (except `ThirdParty/unrar/`)
 
 [English](#english)
 
@@ -14,7 +14,9 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 **열기**
 - ZIP·CBZ·RAR·CBR·7Z·CB7·TAR·CBT와 이미지 폴더. 압축 안에 권별 압축이 들어 있는 모음 파일도 그대로 엽니다.
 - 목록만 먼저 읽어서 첫 쪽이 바로 뜹니다. 손상된 zip은 읽을 수 있는 데까지 엽니다.
-- 암호가 걸린 압축과 여러 개로 나뉜 RAR(part1, part2…)은 아직 열지 못합니다.
+- 암호 ZIP·RAR(RAR4·RAR5, 파일 이름까지 암호화된 것 포함)를 엽니다. 암호는 앱을 끌 때까지만 메모리에 두고, 풀린 내용은 디스크에 쓰지 않습니다.
+  암호 걸린 7z는 아직 열지 못합니다.
+- 여러 개로 나뉜 압축(part1·part2…, .rar+.r00, .7z.001, .z01)은 첫 조각부터 한 권으로 엽니다.
 - 한글 파일명: CP949(확장 완성형 포함)·Shift_JIS·GBK·Big5·UTF-8을 자동으로 판별합니다.
   틀리게 보이면 보기 → 파일명 인코딩에서 직접 고릅니다.
 
@@ -101,6 +103,9 @@ open build/Build/Products/Release/Jjokview.app
 MIT. 앱 아이콘도 이 프로젝트에서 직접 만든 것으로 같은 라이선스를 따릅니다. 포함하거나 연결한 구성 요소는 다음과 같습니다.
 - [libarchive](https://www.libarchive.org) (BSD 2-Clause): RAR·7Z 읽기, macOS 시스템 라이브러리
 - zlib: macOS 시스템 라이브러리
+- [UnRAR](https://www.rarlab.com/rar_add.htm) 7.23 소스(`ThirdParty/unrar/`): 암호 RAR 풀기. **MIT가 아니라 unRAR 라이선스**를 따릅니다
+  (`ThirdParty/unrar/license.txt`). UnRAR 소스는 RAR(WinRAR) 호환 압축 프로그램을 만들거나
+  RAR 압축 알고리즘을 재현하는 데 쓸 수 없습니다. 이 저장소의 수정 사항은 `ThirdParty/unrar/VERSION.md`에 있습니다.
 
 자세한 고지는 앱의 설정 → 오픈소스 고지에 있습니다.
 
@@ -111,7 +116,9 @@ MIT. 앱 아이콘도 이 프로젝트에서 직접 만든 것으로 같은 라�
 **Open**
 - ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT, and image folders, including archives that contain one archive per volume.
 - Only the index is read up front, so the first page appears right away. Damaged ZIPs open as far as they can be read.
-- Password-protected archives and multi-part RAR files are not supported yet.
+- Password-protected ZIP and RAR (RAR4 and RAR5, including encrypted file names). Passwords stay in memory until you quit,
+  and decrypted pages are never written to disk. Password-protected 7z is not supported yet.
+- Split archives (part1, part2…, .rar + .r00, .7z.001, .z01) open as one book from the first part.
 - Filename encoding is detected automatically: CP949 (Korean), Shift_JIS, GBK, Big5, and UTF-8.
   If names look wrong, pick the encoding under View → Filename Encoding.
 
@@ -160,3 +167,6 @@ Each mode has its own strength setting, from 0 to 100%, in Settings.
 The commands are the same. `CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=` builds with ad-hoc signing, with no Apple developer account needed.
 
 **License:** MIT, including the app icon, which was made for this project. Uses libarchive (BSD 2-Clause) and zlib, both macOS system libraries.
+`ThirdParty/unrar/` is RARLAB's UnRAR 7.23 source and is under the unRAR license, not MIT (`ThirdParty/unrar/license.txt`):
+it may not be used to develop a RAR (WinRAR) compatible archiver or to re-create the RAR compression algorithm.
+Local changes are listed in `ThirdParty/unrar/VERSION.md`.

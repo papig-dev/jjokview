@@ -25,6 +25,9 @@ targets:
       - path: Jjokview
         excludes:
           - "CLibArchive/**"
+          - "CUnrar/**"              # unrar 정적 라이브러리 타깃에서 빌드한다
+    dependencies:
+      - target: unrar
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.papig.jjokview
@@ -32,8 +35,8 @@ targets:
         INFOPLIST_FILE: Jjokview/App/Info.plist
         CODE_SIGN_ENTITLEMENTS: Jjokview/App/Jjokview.entitlements
         ENABLE_HARDENED_RUNTIME: YES
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Jjokview/CLibArchive   # 시스템 libarchive(RAR/7z)를 헤더 직접 선언으로 링크
-        OTHER_LDFLAGS: -larchive
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Jjokview/CLibArchive $(SRCROOT)/Jjokview/CUnrar   # 시스템 libarchive(RAR/7z, 헤더 직접 선언) + unrar(암호 RAR)
+        OTHER_LDFLAGS: -larchive -lc++
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
         SWIFT_EMIT_LOC_STRINGS: YES
@@ -50,7 +53,73 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/Jjokview.app/Contents/MacOS/Jjokview
         BUNDLE_LOADER: $(TEST_HOST)
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Jjokview/CLibArchive
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/Jjokview/CLibArchive $(SRCROOT)/Jjokview/CUnrar
+  # RARLAB unRAR 소스(ThirdParty/unrar, unRAR 라이선스 — MIT 아님). 암호 RAR만 이걸로 푼다.
+  # 파일 목록·정의는 unrar makefile의 lib 타깃(OBJECTS + LIB_OBJ, -DRARDLL)을 따른다. 다른 .cpp는 이 파일들이 #include 한다.
+  unrar:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: ThirdParty/unrar
+        compilerFlags: ["-w"]      # 서드파티 경고는 이 타깃에서만 끈다
+        includes:
+          - rar.cpp
+          - strlist.cpp
+          - strfn.cpp
+          - pathfn.cpp
+          - smallfn.cpp
+          - global.cpp
+          - file.cpp
+          - filefn.cpp
+          - filcreat.cpp
+          - archive.cpp
+          - arcread.cpp
+          - unicode.cpp
+          - system.cpp
+          - crypt.cpp
+          - crc.cpp
+          - rawread.cpp
+          - encname.cpp
+          - resource.cpp
+          - match.cpp
+          - timefn.cpp
+          - rdwrfn.cpp
+          - consio.cpp
+          - options.cpp
+          - errhnd.cpp
+          - rarvm.cpp
+          - secpassword.cpp
+          - rijndael.cpp
+          - getbits.cpp
+          - sha1.cpp
+          - sha256.cpp
+          - blake2s.cpp
+          - hash.cpp
+          - extinfo.cpp
+          - extract.cpp
+          - volume.cpp
+          - list.cpp
+          - find.cpp
+          - unpack.cpp
+          - headers.cpp
+          - threadpool.cpp
+          - rs16.cpp
+          - cmddata.cpp
+          - ui.cpp
+          - largepage.cpp
+          - filestr.cpp
+          - scantree.cpp
+          - dll.cpp
+          - qopen.cpp
+      - path: Jjokview/CUnrar/jv_unrar.cpp
+    settings:
+      base:
+        PRODUCT_NAME: unrar
+        SKIP_INSTALL: YES
+        HEADER_SEARCH_PATHS: $(SRCROOT)/ThirdParty/unrar
+        GCC_PREPROCESSOR_DEFINITIONS: RARDLL SILENT _FILE_OFFSET_BITS=64 _LARGEFILE_SOURCE RAR_SMP
+        CLANG_CXX_LANGUAGE_STANDARD: c++11
+        GCC_OPTIMIZATION_LEVEL: "2"   # makefile과 같은 -O2 (Debug에서도: 테스트 속도)
 
 schemes:
   Jjokview:

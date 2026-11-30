@@ -12,7 +12,7 @@
 - arm64 전용(M1+), macOS 14+. 샌드박스(읽기 전용 + app-scope 북마크).
 
 ## 구조
-- `Archive/` ZIP 자체 파서(central directory, zip64, 0x7075, 손상 시 로컬 헤더 스캔), libarchive(RAR/7z, 순차 해제 캐시), 파일명 인코딩 판정
+- `Archive/` ZIP 자체 파서(central directory, zip64, 0x7075, 손상 시 로컬 헤더 스캔), libarchive(RAR/7z, 순차 해제 캐시), unrar(암호 RAR, 메모리로만), 파일명 인코딩 판정
 - `Book/` 시리즈(권 목록)·권 로딩. 책 ID = 내용 지문, 쪽 ID = 원본 파일명 바이트 해시
 - `Reader/` SpreadLayout(쪽 배치는 여기서만), SpreadScrollView(한쪽/두쪽), StripScrollView(세로), ReaderController(상태)
 - `Library/` library.json(북마크·위치·시리즈 설정, 자동 삭제 없음), AccessBroker(보안 범위 북마크)
@@ -53,7 +53,15 @@
   빠진 조각은 이름 번호 구멍 + RAR 끝 블록(다음 조각 있음)·7z 서명 헤더(전체 크기)로 찾아 이름으로 알린다. 폴더를 못 읽으면 폴더 권한 요청 후 다시 연다.
 - 암호: ZIP(ZipCrypto·AES)만 libarchive `archive_read_add_passphrase`로 푼다. 목록·이름은 우리 ZIP 파서, 데이터만 libarchive(`ZipDecryptor`가 이름 바이트로 짝).
   풀린 내용은 디스크 캐시에 쓰지 않는다(쪽마다 열어 그 엔트리만). 암호는 메모리(`ArchivePasswords`)에만, 이번 실행에서 맞은 암호를 다음 권에 먼저 시도.
-  RAR/7z 암호는 3.7.4가 못 푼다(실측) → `ArchivePasswordError.unsupported`. 입력 창·폴더 권한은 `UI/ArchivePrompt.swift`, `showError(_:retry:)`로 다시 연다.
+  7z 암호는 3.7.4가 못 푼다(실측) → `ArchivePasswordError.unsupported`. 입력 창·폴더 권한은 `UI/ArchivePrompt.swift`, `showError(_:retry:)`로 다시 연다.
+- 암호 RAR = 번들한 **UnRAR 7.23 소스**(`ThirdParty/unrar/`, unRAR 라이선스 — MIT 아님, RAR 압축기 제작·알고리즘 재현 금지).
+  정적 라이브러리 타깃 `unrar` + C 래퍼 `CUnrar/jv_unrar.{h,cpp}` + `Archive/UnrarReader.swift`. 암호 없는 RAR는 계속 libarchive
+  (`UnrarReader.isEncryptedRAR`가 헤더만 훑어 암호면 unrar로; libarchive 3.7.4는 RAR5 파일 암호를 암호인 줄도 모른다).
+  책 지문은 그대로 "r:", 쪽 ID는 libarchive와 같은 바이트(유니코드 이름은 분해형 UTF-8, RAR4 코드페이지 이름은 원본 바이트) — `UnrarTests`가 비교.
+  풀린 쪽은 디스크에 안 쓴다: 일반 RAR는 쪽마다 열어 메모리로, solid는 백그라운드 순차 해제로 메모리에(상한 1GB, 넘으면 그 쪽만 다시 풂).
+  unrar 에러 상태가 전역이라 래퍼가 전역 잠금으로 호출을 직렬화. 다음 조각은 넘겨준 조각 목록(inode 비교) 밖이면 거부.
+  로컬 패치 1개(RAR4 코드페이지 이름을 macOS에서 원본 바이트로, `ThirdParty/patches/`). 버전·SHA-256은 `ThirdParty/unrar/VERSION.md`.
+  **릴리스마다 rarlab.com/rar_add.htm에서 새 안정판 unrarsrc 확인**(보안 수정 이력: 2022 경로 탈출 CVE-2022-30333, 2023 RAR4 복구 볼륨 오버플로 CVE-2023-40477).
 - UI 문자열은 `String(localized:)` + `Resources/Localizable.xcstrings`(en 원문, ko 번역). 새 문자열 추가 시 ko도 채울 것.
 
 - 새 버전 알림(`App/UpdateChecker.swift`): 하루 한 번 GitHub `releases/latest`의 tag(`v0.1.0` 형식)만 읽고 다운로드 페이지를 연다.
@@ -92,5 +100,5 @@
   `JjokviewTests/CoreTests.swift` 회귀 테스트(22개)와 `Fixtures/`의 손상 zip으로 고정했다.
 
 ## 남은 일
-- 암호 RAR/7z(unrar·7-Zip 소스 번들 필요), libarchive 3.8.x 번들(현재 시스템 3.7.4를 헤더 직접 선언으로 링크)
+- 암호 7z(7-Zip 소스 번들 필요), libarchive 3.8.x 번들(현재 시스템 3.7.4를 헤더 직접 선언으로 링크)
 - Metal CI 커널. (Sparkle 자동 설치는 하지 않기로 함 — 새 버전 알림 + 다운로드 페이지로 충분, 기능 우선. 2026-09-27)

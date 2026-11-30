@@ -1,0 +1,4 @@
+module CUnrar {
+    header "jv_unrar.h"
+    export *
+}

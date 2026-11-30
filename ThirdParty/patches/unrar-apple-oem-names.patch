@@ -1,0 +1,28 @@
+--- a/unrar/strfn.cpp
++++ b/unrar/strfn.cpp
+@@ -73,8 +73,25 @@
+   if (Encoding==ACTW_UTF8)
+     UtfToWide(Src,Dest);
+   else
++#if defined(_APPLE) && defined(RARDLL)
++  {
++    // Jjokview local change (see ThirdParty/unrar/VERSION.md): on macOS CharToWide
++    // is UTF-8 only and stops at the first invalid byte, so legacy RAR 4.x
++    // names in a code page (CP949, Shift_JIS) were truncated. Keep the raw
++    // bytes instead, using the same 0xFFFE mark + 0xE000 mapping as unrar
++    // for other Unix systems, so the caller can detect the code page.
++    if (!UtfToWide(Src,Dest))
++    {
++      Dest.clear();
++      Dest.push_back((wchar)0xFFFE);
++      for (const unsigned char *S=(const unsigned char *)Src;*S!=0;S++)
++        Dest.push_back(*S>=0x80 ? (wchar)(0xE000+*S) : (wchar)*S);
++    }
++  }
++#else
+     CharToWide(Src,Dest);
+ #endif
++#endif
+   TruncateAtZero(Dest); // Ensure there are no zeroes inside of string.
+ }
+ 
