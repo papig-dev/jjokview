@@ -224,6 +224,7 @@ final class ReaderController: ObservableObject {
         savePosition()
         // 다른 파일로 바뀌면 이전 파일의 열린 아카이브(fd, 해제 스레드)를 놓는다.
         cache.keepOnly(book.volume.fileURL)
+        pipeline.clearFailures(for: book)
         self.book = book
         self.shelf = shelf
         loading = false

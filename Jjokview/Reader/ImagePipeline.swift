@@ -92,6 +92,12 @@ final class ImagePipeline {
         return failures[book.cacheKey]?[page]
     }
 
+    /// 권을 새로 열 때 지운다. 권을 넘기면 이전 권의 해제가 취소되며 기다리던 요청이 실패로 기록되는데,
+    /// 그 권으로 돌아오면(같은 cacheKey) 멀쩡한 쪽이 오류 카드로 남았다.
+    func clearFailures(for book: Book) {
+        sizeLock.lock(); failures[book.cacheKey] = nil; sizeLock.unlock()
+    }
+
     private func recordFailure(_ book: Book, _ page: Int, _ message: String) {
         sizeLock.lock(); failures[book.cacheKey, default: [:]][page] = message; sizeLock.unlock()
     }
@@ -191,7 +197,11 @@ final class ImagePipeline {
             if !staleAI(), let data {
                 let plain = Key(book: key.book, page: key.page, maxPixel: key.maxPixel, sharpen: .off)
                 image = (sharpen != .off ? self.cached(plain) : nil) ?? Self.decode(data, maxPixel: key.maxPixel)
-                if image == nil { self.recordFailure(book, page, String(localized: "This image couldn’t be decoded.")) }
+                if image == nil {
+                    self.recordFailure(book, page, String(localized: "This image format isn’t supported, or the image is damaged."))
+                } else {
+                    self.sizeLock.lock(); self.failures[book.cacheKey]?[page] = nil; self.sizeLock.unlock()
+                }
                 if let img = image {
                     if self.knownSize(book: book, page: page) == nil, let s = Self.size(of: data) {
                         self.sizeLock.lock(); self.sizes[book.cacheKey, default: [:]][page] = s; self.sizeLock.unlock()

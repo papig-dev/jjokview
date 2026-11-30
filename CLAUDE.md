@@ -60,7 +60,9 @@
   책 지문은 그대로 "r:", 쪽 ID는 libarchive와 같은 바이트(유니코드 이름은 분해형 UTF-8, RAR4 코드페이지 이름은 원본 바이트) — `UnrarTests`가 비교.
   풀린 쪽은 디스크에 안 쓴다: 일반 RAR는 쪽마다 열어 메모리로, solid는 백그라운드 순차 해제로 메모리에(상한 1GB, 넘으면 그 쪽만 다시 풂).
   unrar 에러 상태가 전역이라 래퍼가 전역 잠금으로 호출을 직렬화. 다음 조각은 넘겨준 조각 목록(inode 비교) 밖이면 거부.
-  로컬 패치 1개(RAR4 코드페이지 이름을 macOS에서 원본 바이트로, `ThirdParty/patches/`). 버전·SHA-256은 `ThirdParty/unrar/VERSION.md`.
+  로컬 패치 2개(`ThirdParty/patches/`): RAR4 코드페이지 이름을 macOS에서 원본 바이트로 / 7.30 beta 2 보안 수정 백포트
+  (7.23은 "split before" 머리글마다 재귀 → 조작된 250KB RAR로 스택 넘침, 암호 없는 RAR도 머리글 검사 때문에 노출). 7.30 안정판으로 올리면 백포트 패치는 뺀다.
+  래퍼는 비solid 항목이 256MB를 넘으면 즉시 중단, 사전 1GB 초과 거부. 버전·SHA-256은 `ThirdParty/unrar/VERSION.md`.
   **릴리스마다 rarlab.com/rar_add.htm에서 새 안정판 unrarsrc 확인**(보안 수정 이력: 2022 경로 탈출 CVE-2022-30333, 2023 RAR4 복구 볼륨 오버플로 CVE-2023-40477).
 - PDF(`Book/PDFSource.swift`): 권 하나(`VolumeRef.archive`, 책 ID `p:`+지문, 쪽 ID `pdf<번호>`). 스캔 PDF(쪽마다 DCT 이미지 하나·회전/마스크 없음·
   비율 2% 안)는 그 JPEG 바이트를 그대로, 나머지는 CoreGraphics로 긴 변 3200px(24MP 상한) 렌더 → JPEG 0.92, 최근 6장 캐시.

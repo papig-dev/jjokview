@@ -6,3 +6,6 @@ xcuserdata/
 # 로컬 전용 기획 메모
 ANALYSIS.md
 research/
+
+# Claude Code 작업 공간(worktree 등)
+.claude/

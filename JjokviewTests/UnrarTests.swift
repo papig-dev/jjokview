@@ -1,4 +1,5 @@
 import XCTest
+import zlib
 import CUnrar
 @testable import Jjokview
 
@@ -197,5 +198,43 @@ final class UnrarTests: XCTestCase {
         let message = ArchivePasswordError.unsupported(file: "a.7z").localizedDescription
         XCTAssertTrue(message.contains("7z"))
         XCTAssertFalse(message.contains("RAR and 7z"))
+    }
+
+    // MARK: 조작된 RAR (2026-11-30 출시 전 점검)
+
+    /// "split before" 머리글 2만 개짜리 RAR5(약 500KB). UnRAR 7.23은 머리글마다 RARReadHeaderEx를 재귀 호출해
+    /// 512KB 스택 스레드(GCD 전역 큐)에서 스택이 넘쳐 앱이 죽었다(SIGBUS). 7.30 beta 2의 반복문을 가져왔다.
+    func testManySplitBeforeHeadersDoNotOverflowStack() throws {
+        func vint(_ n: Int) -> [UInt8] {
+            var n = n, out: [UInt8] = []
+            repeat { var b = UInt8(n & 0x7F); n >>= 7; if n != 0 { b |= 0x80 }; out.append(b) } while n != 0
+            return out
+        }
+        func header(_ body: [UInt8]) -> [UInt8] {
+            let size = vint(body.count)
+            let crc = (size + body).withUnsafeBufferPointer { UInt32(zlib.crc32(0, $0.baseAddress, uInt($0.count))) }
+            return withUnsafeBytes(of: crc.littleEndian) { Array($0) } + size + body
+        }
+        var out: [UInt8] = Array("Rar!".utf8) + [0x1A, 0x07, 0x01, 0x00]
+        out += header(vint(1) + vint(0) + vint(0))
+        for i in 0..<20_000 {
+            let name = Array(String(format: "p%06d.png", i).utf8)
+            var body = vint(2) + vint(0x0008 | 0x0002) + vint(0)   // 파일 머리글, split before, 데이터 0
+            body += vint(0) + vint(0) + vint(0x20) + vint(0) + vint(1) + vint(name.count) + name
+            out += header(body)
+        }
+        out += header(vint(5) + vint(0) + vint(0))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-deep.rar")
+        try Data(out).write(to: url)
+
+        let done = expectation(description: "scan")
+        let t = Thread {
+            _ = UnrarReader.isEncryptedRAR([url])
+            _ = try? BookLoader.load(.archive(url), cache: ArchiveCache())
+            done.fulfill()
+        }
+        t.stackSize = 512 * 1024   // GCD 전역 큐 스레드와 같은 크기
+        t.start()
+        wait(for: [done], timeout: 60)
     }
 }

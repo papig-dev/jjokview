@@ -180,7 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         view.addItem(enc)
         view.addItem(.separator())
         view.addItem(item(.toggleSidebar))
-        // 제목(툴바 가리기/보기)은 AppKit이 상태에 맞춰 바꾸고 번역한다.
+        // 제목은 AppKit이 상태에 맞춰 바꾼다. 단, 지금 제목이 AppKit 자신의 문구일 때만이라 ko는 "도구 막대 가리기"여야 한다
+        // ("툴바 가리기"로 두면 숨긴 뒤에도 바뀌지 않았다 — 실측).
         let tb = view.addItem(withTitle: String(localized: "Hide Toolbar"), action: #selector(NSWindow.toggleToolbarShown(_:)), keyEquivalent: "t")
         tb.keyEquivalentModifierMask = [.command, .option]
         view.addItem(item(.toggleFullScreen))

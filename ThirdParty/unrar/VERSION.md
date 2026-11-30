@@ -4,7 +4,7 @@
 - Tarball: `unrarsrc-7.2.7.tar.gz` from https://www.rarlab.com/rar/unrarsrc-7.2.7.tar.gz
   (the latest *stable* source on 2026-11-30; `rar_add.htm` linked `unrarsrc-7.3.2.tar.gz`, which is 7.30 beta 2)
 - SHA-256: `01d903a7dcf413cb2925696d7796e48e38d471f79bfe7ef3ad2aebf6c12dbefd`
-- All files of the tarball are here unchanged (the tarball itself is not committed), except the local change below.
+- All files of the tarball are here unchanged (the tarball itself is not committed), except the local changes below.
 
 ## License
 
@@ -19,7 +19,11 @@
 This code may not be used to develop a RAR (WinRAR) compatible archiver. `acknow.txt` lists third-party parts
 (Intel Slicing-by-8 CRC under the BSD license, whose notice is shown in the app's Licenses tab).
 
-## Local change (Jjokview)
+## Local changes (Jjokview)
+
+Pristine 7.23 + the two patches below = this folder (checked with `diff -rq`, 2026-11-30).
+
+### 1. Legacy code-page names
 
 `../patches/unrar-apple-oem-names.patch` — `strfn.cpp` `ArcCharToWide`, macOS + `RARDLL` only:
 on macOS unrar decodes old RAR 4.x names (no Unicode name, code page bytes such as CP949/Shift_JIS) as UTF-8 and
@@ -27,6 +31,15 @@ stops at the first invalid byte, so such names came out empty. With the patch th
 (U+FFFE mark + bytes 0x80–0xFF mapped to U+E080–U+E0FF, the same scheme unrar uses on other Unix systems);
 `Jjokview/CUnrar/jv_unrar.cpp` turns them back into bytes and the app detects the code page.
 Re-apply after updating: `cd ThirdParty && patch -p1 < patches/unrar-apple-oem-names.patch`.
+
+### 2. Security backport from UnRAR 7.30 beta 2
+
+`../patches/unrar-7.30b2-backport.patch` — taken verbatim in substance from unrarsrc-7.3.2 (7.30 beta 2):
+- `dll.cpp` `RARReadHeaderEx`: loop (max 0x10000 repeats) instead of recursing once per "split before" header.
+  In 7.23 a crafted ~250 KB RAR overflowed a 512 KB thread stack (SIGBUS) — found in the 0.2.1 pre-release review;
+  every RAR open runs a header scan, so even unencrypted RARs were exposed. Test: `UnrarTests.testManySplitBeforeHeadersDoNotOverflowStack`.
+- `model.cpp` `decodeSymbol2`: the two RAR3 PPMd bounds checks dated 2026.07.24.
+Drop this patch when moving to 7.30 stable or later.
 
 ## Build
 

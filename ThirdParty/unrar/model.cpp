@@ -489,6 +489,8 @@ inline RARPPM_SEE2_CONTEXT* RARPPM_CONTEXT::makeEscFreq2(ModelPPM *Model,int Dif
 
 inline bool RARPPM_CONTEXT::decodeSymbol2(ModelPPM *Model)
 {
+  if (Model->NumMasked > NumStats) // Jjokview: backport from 7.30 beta 2 (2026.07.24 security check).
+    return false;
   int count, HiCnt, i=NumStats-Model->NumMasked;
   RARPPM_SEE2_CONTEXT* psee2c=makeEscFreq2(Model,i);
   RARPPM_STATE* ps[256], ** pps=ps, * p=U.Stats-1;
@@ -498,6 +500,9 @@ inline bool RARPPM_CONTEXT::decodeSymbol2(ModelPPM *Model)
     do 
     { 
       p++; 
+      // Jjokview: backport from 7.30 beta 2 - don't read beyond the state array bounds.
+      if (p >= U.Stats + NumStats)
+        return false;
     } while (Model->CharMask[p->Symbol] == Model->EscCount);
     HiCnt += p->Freq;
 

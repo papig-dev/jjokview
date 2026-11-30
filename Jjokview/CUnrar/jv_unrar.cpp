@@ -83,6 +83,7 @@ struct jv_rar {
     std::vector<std::pair<dev_t, ino_t>> allowed;
     std::wstring password;
     bool missingVolume = false;
+    bool solid = false;
 
     // Extraction sink (only during jv_rar_extract).
     bool collecting = false;
@@ -149,12 +150,15 @@ static int CALLBACK jvCallback(UINT msg, LPARAM userData, LPARAM p1, LPARAM p2) 
     case UCM_NEEDPASSWORD:
         return -1;
     case UCM_PROCESSDATA: {
-        if (!r->collecting || r->overflow || r->outOfMemory) return 1;   // keep decoding: solid streams need it
+        // Solid streams must keep decoding to reach later entries. A non-solid entry that went over the cap is
+        // aborted at once, so a crafted header size cannot make unrar inflate gigabytes for nothing.
+        if (r->overflow || r->outOfMemory) return r->solid ? 1 : -1;
+        if (!r->collecting) return 1;
         size_t n = (size_t)p2;
         if ((uint64_t)r->length + n > r->limit) {
             r->overflow = true;
             free(r->buffer); r->buffer = nullptr; r->length = r->capacity = 0;
-            return 1;
+            return r->solid ? 1 : -1;
         }
         if (r->length + n > r->capacity) {
             size_t cap = std::max(r->capacity * 2, r->length + n);
@@ -217,6 +221,7 @@ jv_rar *jv_rar_open(const char *const *volumes, size_t volumeCount, const char *
             return nullptr;
         }
         *archiveFlags = d.Flags;
+        r->solid = (d.Flags & ROADF_SOLID) != 0;
         return r;
     } catch (...) {
         *error = JV_RAR_NO_MEMORY;
@@ -237,6 +242,9 @@ int jv_rar_read_header(jv_rar *r, jv_rar_entry *e) {
             code = RARReadHeaderEx(r->handle, &r->header);
         }
         if (code != ERAR_SUCCESS) return finish(r, code);
+        // Comic archives use 4–256 MB dictionaries. unrar's own limit is 4 GB; a crafted header asking for more
+        // than 1 GB would only make us allocate a huge window. Treat it as unreadable.
+        if (r->header.DictSize > (1u << 20)) return ERAR_NO_MEMORY;   // DictSize is in KB
 
         r->nameBuffer.back() = 0;
         const wchar_t *w = r->nameBuffer[0] ? r->nameBuffer.data() : r->header.FileNameW;
@@ -293,8 +301,9 @@ int jv_rar_extract(jv_rar *r, uint64_t maxBytes, uint8_t **data, size_t *length)
             code = RARProcessFile(r->handle, RAR_TEST, nullptr, nullptr);
         }
         code = finish(r, code);
-        if (code == ERAR_SUCCESS && r->overflow) code = JV_RAR_TOO_LARGE;
-        if (code == ERAR_SUCCESS && r->outOfMemory) code = JV_RAR_NO_MEMORY;
+        // A non-solid entry over the cap is aborted from the callback (unrar then reports an error); say why.
+        if (r->overflow && (code == ERAR_SUCCESS || !r->solid)) code = JV_RAR_TOO_LARGE;
+        else if (r->outOfMemory && (code == ERAR_SUCCESS || !r->solid)) code = JV_RAR_NO_MEMORY;
         if (code == ERAR_SUCCESS) {
             *data = r->buffer ? r->buffer : (uint8_t *)malloc(1);
             *length = r->length;

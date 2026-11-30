@@ -61,7 +61,8 @@ typedef struct {
 } jv_rar_entry;
 
 /// Opens `volumes[0]`. Only the files in `volumes` may be read as further volumes (others are refused as missing),
-/// so unrar never reaches outside what the caller resolved. `password` (UTF-8) may be NULL.
+/// so no data is ever returned from outside what the caller resolved (unrar may still open and read the header of a
+/// neighbouring file before our callback refuses it; the sandbox limits what it can open). `password` (UTF-8) may be NULL.
 /// `extract` 0 = list only (fast header scan), 1 = extraction. Returns NULL and sets `*error` on failure.
 jv_rar *jv_rar_open(const char *const *volumes, size_t volumeCount, const char *password, int extract,
                     int *error, unsigned *archiveFlags);

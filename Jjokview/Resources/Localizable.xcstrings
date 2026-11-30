@@ -72,7 +72,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "분할 압축의 조각 일부가 없거나 읽을 수 없습니다."
+            "value": "분할 압축파일의 조각 일부가 없거나 읽을 수 없습니다."
           }
         }
       }
@@ -401,7 +401,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "검정"
+            "value": "검은색"
           }
         }
       }
@@ -530,7 +530,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "만화 압축 파일(ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT), PDF, 또는 이미지 폴더를 고르세요."
+            "value": "만화 압축파일(ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT), PDF 또는 이미지 폴더를 고르세요."
           }
         }
       }
@@ -898,7 +898,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”의 암호를 입력하세요. 암호는 쪽뷰를 끌 때까지만 기억합니다."
+            "value": "“%@”의 암호를 입력하세요. 암호는 쪽뷰를 종료할 때까지만 기억합니다."
           }
         }
       }
@@ -1171,7 +1171,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "툴바 가리기"
+            "value": "도구 막대 가리기"
           }
         }
       }
@@ -1791,7 +1791,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "북마크 지우기"
+            "value": "북마크 삭제"
           }
         }
       }
@@ -2373,13 +2373,13 @@
         }
       }
     },
-    "This image couldn’t be decoded.": {
+    "This image format isn’t supported, or the image is damaged.": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "그림 형식을 읽을 수 없습니다."
+            "value": "지원하지 않는 이미지 형식이거나 손상된 이미지입니다."
           }
         }
       }
@@ -2765,13 +2765,13 @@
         }
       }
     },
-    "“%@” is password-protected. Encrypted 7z archives are not supported yet (encrypted ZIP and RAR files are).": {
+    "“%@” is password-protected. This kind of encrypted archive isn’t supported yet (encrypted ZIP, RAR, and PDF files are).": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”에 암호가 걸려 있습니다. 암호 걸린 7z는 아직 지원하지 않습니다(암호 ZIP·RAR는 열 수 있습니다)."
+            "value": "“%@”에 암호가 걸려 있습니다. 이 형식의 암호 압축파일은 아직 열 수 없습니다(암호 ZIP·RAR·PDF는 열 수 있습니다)."
           }
         }
       }

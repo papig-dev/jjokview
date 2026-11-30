@@ -253,6 +253,9 @@ struct ShortcutSettings: View {
         s.insert(KeyCombo(kVK_ANSI_Z, command: true, shift: true))
         s.insert(KeyCombo(kVK_ANSI_H, command: true, option: true))
         s.insert(KeyCombo(kVK_ANSI_W, command: true, option: true))
+        s.insert(KeyCombo(kVK_ANSI_R, command: true, shift: true))    // Finder에서 보기
+        s.insert(KeyCombo(kVK_ANSI_T, command: true, option: true))   // 도구 막대 가리기
+        s.insert(KeyCombo(kVK_ANSI_Slash, command: true))             // 도움말 › 단축키
         return s
     }()
 
@@ -303,8 +306,9 @@ enum Licenses {
     zlib — used through the macOS system library.
 
     UnRAR 7.23 — unRAR license (not MIT). Used to open password-protected RAR archives.
-    Source: RARLAB unrarsrc-7.2.7, in ThirdParty/unrar (with one small local change: legacy RAR 4.x file names in a
-    code page are kept as raw bytes on macOS). The UnRAR source may not be used to develop a RAR (WinRAR) compatible
+    Source: RARLAB unrarsrc-7.2.7, in ThirdParty/unrar, with local changes: legacy RAR 4.x file names in a code page
+    are kept as raw bytes on macOS, and two security fixes from UnRAR 7.30 beta 2 (header-reading recursion, PPMd
+    bounds checks). The UnRAR source may not be used to develop a RAR (WinRAR) compatible
     archiver or to re-create the RAR compression algorithm.
 
      ******    *****   ******   UnRAR - free utility for RAR archives

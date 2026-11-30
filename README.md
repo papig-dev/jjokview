@@ -5,7 +5,7 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 
 - Apple Silicon(M1 이상), macOS 14 이상 / Apple silicon (M1 or later), macOS 14 or later
 - 한국어·영어 / Korean and English
-- MIT 라이선스(`ThirdParty/unrar/` 제외) / MIT License (except `ThirdParty/unrar/`)
+- MIT 라이선스(`ThirdParty/` 제외) / MIT License (except `ThirdParty/`)
 
 [English](#english)
 
@@ -15,9 +15,9 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 - ZIP·CBZ·RAR·CBR·7Z·CB7·TAR·CBT·PDF와 이미지 폴더. 압축 안에 권별 압축이 들어 있는 모음 파일도 그대로 엽니다.
   스캔 PDF는 안의 원본 이미지를 그대로 보여 줍니다(다시 압축하지 않음).
 - 목록만 먼저 읽어서 첫 쪽이 바로 뜹니다. 손상된 zip은 읽을 수 있는 데까지 엽니다.
-- 암호 ZIP·RAR(RAR4·RAR5, 파일 이름까지 암호화된 것 포함)를 엽니다. 암호는 앱을 끌 때까지만 메모리에 두고, 풀린 내용은 디스크에 쓰지 않습니다.
-  암호 걸린 7z는 아직 열지 못합니다.
-- 여러 개로 나뉜 압축(part1·part2…, .rar+.r00, .7z.001, .z01)은 첫 조각부터 한 권으로 엽니다.
+- 암호 ZIP·RAR(RAR4·RAR5, 파일 이름까지 암호화된 것 포함)·PDF를 엽니다. 암호는 앱을 종료할 때까지만 메모리에 두고, 풀린 내용은 디스크에 쓰지 않습니다.
+  암호 걸린 7z와 분할 ZIP은 아직 열지 못합니다.
+- 여러 개로 나뉜 압축(part1·part2…, .rar+.r00, .7z.001, .z01)은 어느 조각을 열어도 한 권으로 엽니다.
 - 한글 파일명: CP949(확장 완성형 포함)·Shift_JIS·GBK·Big5·UTF-8을 자동으로 판별합니다.
   틀리게 보이면 보기 → 파일명 인코딩에서 직접 고릅니다.
 
@@ -31,6 +31,8 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
   사이드바의 "쪽 목록"에서 썸네일로 고를 수도 있습니다. 오른쪽 클릭 메뉴로 자주 쓰는 설정을 바로 바꿉니다.
 - 마우스: 화면 왼쪽·오른쪽을 클릭해 넘깁니다(오른쪽→왼쪽 책은 왼쪽이 다음, 세로 보기는 아래쪽이 다음).
   꿀뷰식(왼쪽 버튼 다음, 오른쪽 버튼 이전)도 설정에서 고를 수 있습니다. 확대한 쪽은 끌어서 옮깁니다.
+- 배경색(검은색·짙은 회색·흰색)은 설정에서 고릅니다. 보기 → 도구 막대 가리기(⌥⌘T). 전체 화면에서는 도구 막대와 메뉴 막대가 자동으로 숨습니다.
+- ⌘C로 지금 쪽 이미지를 복사하고, ⇧⌘R로 Finder에서 봅니다.
 
 **선명도(E)**
 | 방식 | 설명 |
@@ -44,6 +46,7 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 **북마크**
 - 추가한 순서대로 보이는 목록, 삭제, 전체 삭제
 - 파일을 옮기거나 이름을 바꿔도 유지됩니다. 파일 경로가 아니라 파일 내용으로 알아봅니다.
+- 북마크한 쪽은 쪽 막대에 표시됩니다.
 - 마지막으로 읽은 곳부터 이어 봅니다.
 
 **자동 넘기기(P)**
@@ -118,9 +121,9 @@ MIT. 앱 아이콘도 이 프로젝트에서 직접 만든 것으로 같은 라�
 - ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT, PDF, and image folders, including archives that contain one archive per volume.
   Scanned PDFs show the original embedded images (no re-compression).
 - Only the index is read up front, so the first page appears right away. Damaged ZIPs open as far as they can be read.
-- Password-protected ZIP and RAR (RAR4 and RAR5, including encrypted file names). Passwords stay in memory until you quit,
-  and decrypted pages are never written to disk. Password-protected 7z is not supported yet.
-- Split archives (part1, part2…, .rar + .r00, .7z.001, .z01) open as one book from the first part.
+- Password-protected ZIP, RAR (RAR4 and RAR5, including encrypted file names), and PDF. Passwords stay in memory until you quit,
+  and decrypted pages are never written to disk. Password-protected 7z and split ZIP are not supported yet.
+- Split archives (part1, part2…, .rar + .r00, .7z.001, .z01) open as one book from whichever part you open.
 - Filename encoding is detected automatically: CP949 (Korean), Shift_JIS, GBK, Big5, and UTF-8.
   If names look wrong, pick the encoding under View → Filename Encoding.
 
@@ -134,6 +137,8 @@ MIT. 앱 아이콘도 이 프로젝트에서 직접 만든 것으로 같은 라�
   You can also pick a page from the thumbnails in the sidebar's Page List, and right-click for common settings.
 - Mouse: click the left or right side to turn pages. In right-to-left books the left side is next, and in vertical view the lower half is next.
   Honeyview-style clicks (left button next, right button previous) are available in Settings. Drag to move a zoomed page.
+- Background color (black, dark gray, white) in Settings. View → Hide Toolbar (⌥⌘T). In full screen the toolbar and menu bar hide automatically.
+- ⌘C copies the current page image; ⇧⌘R shows the file in Finder.
 
 **Sharpen (E)**
 | Mode | What it does |
@@ -147,6 +152,7 @@ Each mode has its own strength setting, from 0 to 100%, in Settings.
 **Bookmarks**
 - Listed in the order you add them. Delete one or clear all.
 - Bookmarks survive moving or renaming files, because books are identified by their content, not their path.
+- Bookmarked pages are marked on the page slider.
 - Resume where you left off.
 
 **Auto advance (P)**

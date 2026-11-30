@@ -47,7 +47,7 @@ enum ArchivePasswordError: Error, LocalizedError {
     case required(file: String, key: String)
     /// 입력한 암호가 틀렸다.
     case incorrect(file: String, key: String)
-    /// 암호 걸린 7z(시스템 libarchive 3.7.4가 풀지 못한다). 암호 RAR는 unrar로 연다.
+    /// 암호 걸린 7z·분할 ZIP(시스템 libarchive 3.7.4가 풀지 못한다). 암호 RAR는 unrar로 연다.
     case unsupported(file: String)
     /// 압축 안에 든 권 zip 자체가 암호(libarchive는 파일로만 연다).
     case nestedUnsupported(file: String)
@@ -57,7 +57,7 @@ enum ArchivePasswordError: Error, LocalizedError {
         case .required(let f, _): return String(localized: "“\(f)” is password-protected.")
         case .incorrect(let f, _): return String(localized: "The password for “\(f)” is incorrect.")
         case .unsupported(let f):
-            return String(localized: "“\(f)” is password-protected. Encrypted 7z archives are not supported yet (encrypted ZIP and RAR files are).")
+            return String(localized: "“\(f)” is password-protected. This kind of encrypted archive isn’t supported yet (encrypted ZIP, RAR, and PDF files are).")
         case .nestedUnsupported(let f):
             return String(localized: "“\(f)” is a password-protected archive inside another archive. This is not supported yet.")
         }

@@ -1,6 +1,7 @@
 #include "rar.hpp"
 
 static int RarErrorToDll(RAR_EXIT ErrCode);
+static int ReadHeader(HANDLE hArcData,RARHeaderDataEx *D,bool &RepeatRead); // Jjokview: backport from 7.30 beta 2
 
 struct DataSet
 {
@@ -221,9 +222,32 @@ int PASCAL RARReadHeader(HANDLE hArcData,struct RARHeaderData *D)
 }
 
 
+// Jjokview: backport from UnRAR 7.30 beta 2 ("fixed a crash in unrar.dll library caused by excessive
+// function recursion"). 7.23 called RARReadHeaderEx recursively once per "split before" header in list mode,
+// so a crafted ~250 KB archive overflowed a 512 KB thread stack. See ThirdParty/unrar/VERSION.md.
 int PASCAL RARReadHeaderEx(HANDLE hArcData,struct RARHeaderDataEx *D)
 {
+  int Result;
+  bool RepeatRead=true; // Set to true to call ReadHeader() at least once.
+  for (uint RepeatCount=0;RepeatRead;RepeatCount++)
+  {
+    // Prevent the excessively long loop. Set the maximum allowed value
+    // to maximum plausible legitimate volumes number, because these read
+    // repeats are caused by volumes.
+    if (RepeatCount>0x10000)
+      return ERAR_BAD_ARCHIVE;
+
+    Result=ReadHeader(hArcData,D,RepeatRead);
+  }
+  return Result;
+}
+
+
+static int ReadHeader(HANDLE hArcData,RARHeaderDataEx *D,bool &RepeatRead)
+{
   DataSet *Data=(DataSet *)hArcData;
+  RepeatRead=false;
+
   try
   {
     if ((Data->HeaderSize=(int)Data->Arc.SearchBlock(HEAD_FILE))<=0)
@@ -233,7 +257,8 @@ int PASCAL RARReadHeaderEx(HANDLE hArcData,struct RARHeaderDataEx *D)
         if (MergeArchive(Data->Arc,NULL,false,'L'))
         {
           Data->Arc.Seek(Data->Arc.CurBlockPos,SEEK_SET);
-          return RARReadHeaderEx(hArcData,D);
+          RepeatRead=true; // Repeat to read the first header of next volume.
+          return ERAR_SUCCESS;
         }
         else
           return ERAR_EOPEN;
@@ -252,10 +277,12 @@ int PASCAL RARReadHeaderEx(HANDLE hArcData,struct RARHeaderDataEx *D)
     if (Data->OpenMode==RAR_OM_LIST && hd->SplitBefore)
     {
       int Code=RARProcessFile(hArcData,RAR_SKIP,NULL,NULL);
-      if (Code==0)
-        return RARReadHeaderEx(hArcData,D);
-      else
-        return Code;
+      if (Code==ERAR_SUCCESS)
+      {
+        RepeatRead=true; // Skip the "split before" header and read the next one.
+        return ERAR_SUCCESS;
+      }
+      return Code;
     }
     wcsncpyz(D->ArcNameW,Data->Arc.FileName.c_str(),ASIZE(D->ArcNameW));
     WideToChar(D->ArcNameW,D->ArcName,ASIZE(D->ArcName));
