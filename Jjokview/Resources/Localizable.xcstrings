@@ -66,6 +66,17 @@
         }
       }
     },
+    "A part of this split archive is missing or could not be read.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분할 압축의 조각 일부가 없거나 읽을 수 없습니다."
+          }
+        }
+      }
+    },
     "AI Upscale": {
       "extractionState": "manual",
       "localizations": {
@@ -2754,13 +2765,13 @@
         }
       }
     },
-    "“%@” is password-protected. Encrypted RAR and 7z archives are not supported yet (encrypted ZIP files are).": {
+    "“%@” is password-protected. Encrypted 7z archives are not supported yet (encrypted ZIP and RAR files are).": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "“%@”에 암호가 걸려 있습니다. 암호 걸린 RAR·7z는 아직 지원하지 않습니다(암호 ZIP은 열 수 있습니다)."
+            "value": "“%@”에 암호가 걸려 있습니다. 암호 걸린 7z는 아직 지원하지 않습니다(암호 ZIP·RAR는 열 수 있습니다)."
           }
         }
       }

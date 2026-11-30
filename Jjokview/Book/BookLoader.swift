@@ -28,6 +28,7 @@ enum BookLoaderError: Error, LocalizedError {
 final class ArchiveCache {
     private var zips: [URL: ZipArchive] = [:]
     private var others: [URL: LibArchiveReader] = [:]
+    private var rars: [URL: UnrarReader] = [:]
     private var fingerprints: [URL: String] = [:]
     private var pdfs: [URL: PDFSource] = [:]
     private let lock = NSLock()
@@ -64,6 +65,8 @@ final class ArchiveCache {
         pdfs = pdfs.filter { $0.key == url }
         for (u, r) in others where u != url { r.cancel() }
         others = others.filter { $0.key == url }
+        for (u, r) in rars where u != url { r.cancel() }
+        rars = rars.filter { $0.key == url }
     }
 
     /// - Parameter parts: 분할 압축의 조각들(첫 조각부터). `url`은 대표 조각.
@@ -90,6 +93,32 @@ final class ArchiveCache {
                 return r
             } catch LibArchiveReader.ReaderError.wrongPassword {
                 continue
+            }
+        }
+        let file = url.lastPathComponent
+        if entered != nil {
+            passwords.forgetEntered(for: passwordKey)
+            throw ArchivePasswordError.incorrect(file: file, key: passwordKey)
+        }
+        throw ArchivePasswordError.required(file: file, key: passwordKey)
+    }
+
+    /// 암호 RAR를 unrar로 연다. 암호 ZIP과 같은 순서(입력한 암호 → 이번 실행에서 맞았던 암호)로 시도한다.
+    func encryptedRAR(_ url: URL, parts: [URL]?, passwordKey: String) throws -> UnrarReader {
+        lock.lock(); defer { lock.unlock() }
+        if let r = rars[url] { return r }
+        let passwords = ArchivePasswords.shared
+        let (entered, remembered) = passwords.candidates(for: passwordKey)
+        for pw in [entered].compactMap({ $0 }) + remembered {
+            do {
+                let r = try UnrarReader(url: url, parts: parts, password: pw)
+                passwords.confirm(pw, for: passwordKey)
+                rars[url] = r
+                return r
+            } catch UnrarReader.ReaderError.wrongPassword {
+                continue
+            } catch UnrarReader.ReaderError.passwordRequired {
+                continue   // 빈 암호
             }
         }
         let file = url.lastPathComponent
@@ -277,6 +306,10 @@ enum BookLoader {
                 let z = try cache.zip(url)
                 return try zipBook(z, volume: volume, fingerprint: "z:" + fp, seriesKey: series, prefix: nil, override: override,
                                    decryptor: decryptor(for: z, url: url, fingerprint: "z:" + fp, cache: cache))
+            }
+            // 암호 RAR는 libarchive가 못 푼다(RAR5 파일 암호는 암호인 줄도 모르고 목록을 낸다). 헤더만 훑어 보고 unrar로 보낸다.
+            if UnrarReader.isEncryptedRAR(parts ?? [url]) {
+                return try unrarBook(url, parts: parts, volume: volume, fingerprint: "r:" + fp, seriesKey: series, cache: cache, override: override)
             }
             return try libarchiveBook(url, parts: parts, volume: volume, fingerprint: "r:" + fp, seriesKey: series, cache: cache, override: override)
 

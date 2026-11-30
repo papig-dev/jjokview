@@ -84,6 +84,7 @@ struct Page {
         case zip(ZipArchive, ZipArchive.Entry)
         case libarchive(LibArchiveReader, Int)
         case pdf(PDFSource, Int)
+        case unrar(UnrarReader, Int)
     }
 
     /// 북마크 앵커. 디코딩된 이름이 아니라 원본 바이트의 해시라서 인코딩을 바꿔도 유지된다.
@@ -97,6 +98,7 @@ struct Page {
         case .zip(let z, let e): return try z.data(of: e)
         case .libarchive(let r, let i): return try r.data(at: i)
         case .pdf(let s, let i): return try s.data(i)
+        case .unrar(let r, let i): return try r.data(at: i)
         }
     }
 
@@ -116,6 +118,7 @@ struct Page {
         case .zip(let z, let e): return try? z.prefix(of: e, count: 65_536)
         case .libarchive(let r, let i): return r.isReady(i) ? try? r.data(at: i) : nil
         case .pdf: return nil
+        case .unrar(let r, let i): return r.isReady(i) ? try? r.data(at: i) : nil
         }
     }
 }

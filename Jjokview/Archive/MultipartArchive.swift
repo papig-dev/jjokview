@@ -363,14 +363,16 @@ enum MultipartArchive {
         guard names.contains(where: isPartName) else { return [] }   // 조각 이름이 하나도 없으면 묶을 것도 없다
         let byName = Dictionary(children.map { ($0.lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
         return hiddenNames(in: names) { first in
-            guard let url = byName[first] else { return true }
-            return rarInfo(head: readHead(url))?.isVolume ?? true
+            guard let url = byName[first], let info = rarInfo(head: readHead(url)) else { return true }
+            return info.isVolume || info.headersEncrypted   // RAR5 헤더 암호는 분할 여부를 못 읽는다: 이름을 믿는다
         }
     }
 
     /// `책.part2.rar`처럼 조각 이름이지만 헤더상 분할이 아닌 독립 RAR(권 이름에 part를 붙인 경우).
+    /// RAR5 헤더 암호면 분할 표시까지 암호라 모른다(이름을 믿는다).
     private static func isIndependentRAR(_ url: URL, _ part: Part) -> Bool {
-        part.style == .rarPart && rarInfo(head: readHead(url))?.isVolume == false
+        guard part.style == .rarPart, let info = rarInfo(head: readHead(url)) else { return false }
+        return !info.isVolume && !info.headersEncrypted
     }
 
     private static func readHead(_ url: URL) -> Data {

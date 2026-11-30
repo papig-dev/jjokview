@@ -1,6 +1,6 @@
 import Foundation
 
-/// 암호 걸린 ZIP의 암호. 앱이 켜져 있는 동안 메모리에만 둔다(디스크·키체인에 저장하지 않는다).
+/// 암호 걸린 ZIP·RAR의 암호. 앱이 켜져 있는 동안 메모리에만 둔다(디스크·키체인에 저장하지 않는다).
 /// 시리즈가 같은 암호로 묶여 있는 경우가 많아서, 이번 실행에서 맞았던 암호를 다음 권에 먼저 시도한다.
 final class ArchivePasswords {
     static let shared = ArchivePasswords()
@@ -47,7 +47,7 @@ enum ArchivePasswordError: Error, LocalizedError {
     case required(file: String, key: String)
     /// 입력한 암호가 틀렸다.
     case incorrect(file: String, key: String)
-    /// 암호 걸린 RAR/7z(시스템 libarchive 3.7.4가 풀지 못한다).
+    /// 암호 걸린 7z(시스템 libarchive 3.7.4가 풀지 못한다). 암호 RAR는 unrar로 연다.
     case unsupported(file: String)
     /// 압축 안에 든 권 zip 자체가 암호(libarchive는 파일로만 연다).
     case nestedUnsupported(file: String)
@@ -57,7 +57,7 @@ enum ArchivePasswordError: Error, LocalizedError {
         case .required(let f, _): return String(localized: "“\(f)” is password-protected.")
         case .incorrect(let f, _): return String(localized: "The password for “\(f)” is incorrect.")
         case .unsupported(let f):
-            return String(localized: "“\(f)” is password-protected. Encrypted RAR and 7z archives are not supported yet (encrypted ZIP files are).")
+            return String(localized: "“\(f)” is password-protected. Encrypted 7z archives are not supported yet (encrypted ZIP and RAR files are).")
         case .nestedUnsupported(let f):
             return String(localized: "“\(f)” is a password-protected archive inside another archive. This is not supported yet.")
         }
