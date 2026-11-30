@@ -29,7 +29,16 @@ final class ArchiveCache {
     private var zips: [URL: ZipArchive] = [:]
     private var others: [URL: LibArchiveReader] = [:]
     private var fingerprints: [URL: String] = [:]
+    private var pdfs: [URL: PDFSource] = [:]
     private let lock = NSLock()
+
+    func pdf(_ url: URL, key: String) throws -> PDFSource {
+        lock.lock(); defer { lock.unlock() }
+        if let p = pdfs[url] { return p }
+        let p = try PDFSource(url: url, key: key)
+        pdfs[url] = p
+        return p
+    }
 
     func zip(_ url: URL) throws -> ZipArchive {
         lock.lock(); defer { lock.unlock() }
@@ -52,6 +61,7 @@ final class ArchiveCache {
     func keepOnly(_ url: URL) {
         lock.lock(); defer { lock.unlock() }
         zips = zips.filter { $0.key == url }
+        pdfs = pdfs.filter { $0.key == url }
         for (u, r) in others where u != url { r.cancel() }
         others = others.filter { $0.key == url }
     }
@@ -250,6 +260,13 @@ enum BookLoader {
         case .archive(let url):
             let fp = try cache.fingerprint(url)
             let series = "s:" + url.deletingLastPathComponent().path.precomposedStringWithCanonicalMapping
+            if ImageFiles.isPDF(url) {
+                let source = try cache.pdf(url, key: "p:" + fp)
+                // 쪽 ID = 쪽 번호. PDF는 쪽 순서가 파일 안에 고정돼 있다.
+                let pages = (0..<source.pageCount).map { Page(id: "pdf\($0 + 1)", name: String($0 + 1), ref: .pdf(source, $0)) }
+                return Book(volume: volume, title: volume.title, fingerprint: "p:" + fp, seriesKey: series, pages: pages,
+                            detectedEncoding: .utf8, usedEncoding: .utf8, recovered: false, hasAmbiguousNames: false)
+            }
             var parts: [URL]?
             switch MultipartArchive.resolve(url) {
             case .single: break

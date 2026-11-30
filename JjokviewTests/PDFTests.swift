@@ -1,0 +1,142 @@
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
+import XCTest
+@testable import Jjokview
+
+/// PDF 만화: 스캔 PDF는 JPEG을 그대로 꺼내고, 나머지는 그린다. 암호 PDF는 암호 입력 흐름을 탄다.
+final class PDFTests: XCTestCase {
+    private func tmpURL(_ name: String) -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + name)
+    }
+
+    /// 단색 바탕에 대각선이 있는 JPEG.
+    private func jpeg(width: Int, height: Int, gray: CGFloat) -> Data {
+        let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: gray, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.setStrokeColor(CGColor(gray: 0, alpha: 1)); ctx.setLineWidth(8)
+        ctx.strokeLineSegments(between: [.zero, CGPoint(x: width, y: height)])
+        let out = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+        CGImageDestinationFinalize(dest)
+        return out as Data
+    }
+
+    /// 쪽마다 JPEG 한 장을 쪽 전체에 깐 스캔 PDF(+ 마지막 쪽은 글자만 있는 벡터 쪽).
+    private func makePDF(pages: [Data], vectorPage: Bool = false, password: String? = nil) -> URL {
+        let url = tmpURL("book.pdf")
+        var box = CGRect(x: 0, y: 0, width: 500, height: 700)
+        var info: [CFString: Any] = [:]
+        if let password { info[kCGPDFContextUserPassword] = password; info[kCGPDFContextOwnerPassword] = password }
+        let ctx = CGContext(url as CFURL, mediaBox: &box, info as CFDictionary)!
+        for d in pages {
+            let src = CGImageSourceCreateWithData(d as CFData, nil)!
+            let img = CGImageSourceCreateImageAtIndex(src, 0, nil)!
+            var page = CGRect(x: 0, y: 0, width: 500, height: 500 * CGFloat(img.height) / CGFloat(img.width))
+            ctx.beginPage(mediaBox: &page)
+            ctx.draw(img, in: page)
+            ctx.endPage()
+        }
+        if vectorPage {
+            ctx.beginPage(mediaBox: &box)
+            ctx.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+            ctx.fill(CGRect(x: 50, y: 50, width: 400, height: 600))
+            ctx.endPage()
+        }
+        ctx.closePDF()
+        return url
+    }
+
+    func testScanPDFPassesJPEGThrough() throws {
+        let j1 = jpeg(width: 800, height: 1120, gray: 0.9), j2 = jpeg(width: 1600, height: 1120, gray: 0.8)   // 2번은 펼침면
+        let url = makePDF(pages: [j1, j2], vectorPage: true)
+        let book = try BookLoader.load(.archive(url), cache: ArchiveCache())
+        XCTAssertEqual(book.pages.count, 3)
+        XCTAssertTrue(book.fingerprint.hasPrefix("p:"))
+        // 크기는 이미지를 풀지 않고 안다. 펼침면은 가로로 넓다(두 쪽 보기·나누기 판정).
+        XCTAssertEqual(book.pages[0].intrinsicSize, CGSize(width: 800, height: 1120))
+        XCTAssertEqual(book.pages[1].intrinsicSize, CGSize(width: 1600, height: 1120))
+        XCTAssertTrue(ImageGeometry.isWide(book.pages[1].intrinsicSize!))
+        // 스캔 쪽: 원본 JPEG 바이트 그대로(다시 압축하지 않음).
+        XCTAssertEqual(try book.pages[0].data(), j1)
+        XCTAssertEqual(try book.pages[1].data(), j2)
+        // 벡터 쪽: 그려서 만든 JPEG, 쪽 비율(500×700)을 지키고 긴 변 3200.
+        let rendered = try book.pages[2].data()
+        let size = try XCTUnwrap(ImagePipeline.size(of: rendered))
+        XCTAssertEqual(size.height, PDFSource.renderLongSide)
+        XCTAssertEqual(size.width / size.height, 500.0 / 700.0, accuracy: 0.01)
+        XCTAssertEqual(book.pages[2].intrinsicSize, size)
+        // 빨간 사각형이 실제로 그려졌는지(흰 종이만 나오면 안 된다).
+        let img = try XCTUnwrap(ImagePipeline.decode(rendered, maxPixel: 64))
+        XCTAssertTrue(hasRed(img))
+    }
+
+    func testEncryptedPDFAsksForPassword() throws {
+        ArchivePasswords.shared.removeAll()
+        defer { ArchivePasswords.shared.removeAll() }
+        let url = makePDF(pages: [jpeg(width: 400, height: 560, gray: 0.5)], password: "manga123")
+        let cache = ArchiveCache()
+        XCTAssertThrowsError(try BookLoader.load(.archive(url), cache: cache)) { e in
+            guard case ArchivePasswordError.required(_, let key) = e else { return XCTFail("\(e)") }
+            ArchivePasswords.shared.setEntered("wrong", for: key)
+        }
+        XCTAssertThrowsError(try BookLoader.load(.archive(url), cache: cache)) { e in
+            guard case ArchivePasswordError.incorrect(_, let key) = e else { return XCTFail("\(e)") }
+            ArchivePasswords.shared.setEntered("manga123", for: key)
+        }
+        let book = try BookLoader.load(.archive(url), cache: cache)
+        XCTAssertEqual(book.pages.count, 1)
+        XCTAssertNotNil(ImagePipeline.decode(try book.pages[0].data(), maxPixel: 256))
+    }
+
+    func testPDFIsAVolumeInFolderSeries() throws {
+        let dir = tmpURL("series")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for n in ["2권.pdf", "1권.pdf", "10권.pdf"] {
+            try FileManager.default.copyItem(at: makePDF(pages: [jpeg(width: 100, height: 140, gray: 0.5)]), to: dir.appendingPathComponent(n))
+        }
+        try Data("x".utf8).write(to: dir.appendingPathComponent("readme.txt"))
+        let shelf = try BookLoader.shelf(for: dir.appendingPathComponent("2권.pdf"), cache: ArchiveCache())
+        XCTAssertEqual(shelf.volumes.map(\.displayName), ["1권", "2권", "10권"])
+        XCTAssertEqual(shelf.index, 1)
+    }
+
+    /// 확장자만 .jpg로 바꾼 PDF는 그림으로 열리지 않는다(디코더 허용 목록). PDF로 열 때만 그린다.
+    func testRenamedPDFIsNotDecodedAsImage() throws {
+        // 허용 목록은 프로세스에서 한 번만 정할 수 있다(두 번째는 -50). 테스트 호스트(앱)가 시작할 때 이미 정했다.
+        guard #available(macOS 14.2, *) else { throw XCTSkip("CGImageSourceSetAllowableTypes needs 14.2") }
+        let pdf = try Data(contentsOf: makePDF(pages: [], vectorPage: true))
+        XCTAssertNil(ImagePipeline.decode(pdf, maxPixel: 256))
+    }
+
+    /// PDF 안의 JPEG 2000(JPX) 이미지. 디코더 허용 목록에 jpeg-2000이 없으면 CoreGraphics가 빈 쪽을 그렸다(실측).
+    func testJPEG2000InsidePDFRenders() throws {
+        let ctx = CGContext(data: nil, width: 300, height: 420, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 300, height: 420))
+        let jp2 = NSMutableData()
+        let dest = CGImageDestinationCreateWithData(jp2, UTType("public.jpeg-2000")!.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let url = tmpURL("jpx.pdf")
+        var box = CGRect(x: 0, y: 0, width: 300, height: 420)
+        let pdf = CGContext(url as CFURL, mediaBox: &box, nil)!
+        let img = CGImageSourceCreateImageAtIndex(CGImageSourceCreateWithData(jp2, nil)!, 0, nil)!
+        pdf.beginPage(mediaBox: &box); pdf.draw(img, in: box); pdf.endPage(); pdf.closePDF()
+        XCTAssertNotNil(try Data(contentsOf: url).range(of: Data("JPXDecode".utf8)))
+        let book = try BookLoader.load(.archive(url), cache: ArchiveCache())
+        let page = try XCTUnwrap(ImagePipeline.decode(try book.pages[0].data(), maxPixel: 64))
+        XCTAssertTrue(hasRed(page))
+    }
+
+    private func hasRed(_ image: CGImage) -> Bool {
+        let w = image.width, h = image.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return stride(from: 0, to: px.count, by: 4).contains { px[$0] > 200 && px[$0 + 1] < 60 && px[$0 + 2] < 60 }
+    }
+}

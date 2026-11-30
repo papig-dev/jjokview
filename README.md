@@ -12,7 +12,8 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 ## 기능
 
 **열기**
-- ZIP·CBZ·RAR·CBR·7Z·CB7·TAR·CBT와 이미지 폴더. 압축 안에 권별 압축이 들어 있는 모음 파일도 그대로 엽니다.
+- ZIP·CBZ·RAR·CBR·7Z·CB7·TAR·CBT·PDF와 이미지 폴더. 압축 안에 권별 압축이 들어 있는 모음 파일도 그대로 엽니다.
+  스캔 PDF는 안의 원본 이미지를 그대로 보여 줍니다(다시 압축하지 않음).
 - 목록만 먼저 읽어서 첫 쪽이 바로 뜹니다. 손상된 zip은 읽을 수 있는 데까지 엽니다.
 - 암호가 걸린 압축과 여러 개로 나뉜 RAR(part1, part2…)은 아직 열지 못합니다.
 - 한글 파일명: CP949(확장 완성형 포함)·Shift_JIS·GBK·Big5·UTF-8을 자동으로 판별합니다.
@@ -109,7 +110,8 @@ MIT. 앱 아이콘도 이 프로젝트에서 직접 만든 것으로 같은 라�
 ## English
 
 **Open**
-- ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT, and image folders, including archives that contain one archive per volume.
+- ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT, PDF, and image folders, including archives that contain one archive per volume.
+  Scanned PDFs show the original embedded images (no re-compression).
 - Only the index is read up front, so the first page appears right away. Damaged ZIPs open as far as they can be read.
 - Password-protected archives and multi-part RAR files are not supported yet.
 - Filename encoding is detected automatically: CP949 (Korean), Shift_JIS, GBK, Big5, and UTF-8.

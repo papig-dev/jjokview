@@ -513,13 +513,13 @@
         }
       }
     },
-    "Choose a comic archive (ZIP, CBZ, RAR, CBR, 7Z) or a folder of images.": {
+    "Choose a comic archive (ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT), a PDF, or a folder of images.": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "만화 압축파일(ZIP, CBZ, RAR, CBR, 7Z)이나 이미지 폴더를 고르세요."
+            "value": "만화 압축 파일(ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT), PDF, 또는 이미지 폴더를 고르세요."
           }
         }
       }
@@ -1555,6 +1555,17 @@
         }
       }
     },
+    "Page %lld of this PDF could not be drawn.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 PDF의 %lld쪽을 그릴 수 없습니다."
+          }
+        }
+      }
+    },
     "Page List": {
       "localizations": {
         "ko": {
@@ -2285,6 +2296,28 @@
         }
       }
     },
+    "This PDF could not be opened.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 PDF를 열 수 없습니다."
+          }
+        }
+      }
+    },
+    "This PDF has no pages.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 PDF에는 쪽이 없습니다."
+          }
+        }
+      }
+    },
     "This archive was damaged. Recovered pages are shown.": {
       "extractionState": "manual",
       "localizations": {
@@ -2633,12 +2666,13 @@
         }
       }
     },
-    "ZIP · CBZ · RAR · CBR · 7Z · TAR · folders": {
+    "ZIP · CBZ · RAR · CBR · 7Z · CB7 · TAR · CBT · PDF · folders": {
+      "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "ZIP · CBZ · RAR · CBR · 7Z · TAR · 폴더"
+            "value": "ZIP · CBZ · RAR · CBR · 7Z · CB7 · TAR · CBT · PDF · 폴더"
           }
         }
       }

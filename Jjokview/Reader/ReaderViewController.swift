@@ -206,7 +206,7 @@ final class ReaderViewController: NSViewController {
         panel.canChooseDirectories = true   // 파일이든 폴더든 "열기" 하나로 연다
         panel.allowsMultipleSelection = false
         panel.allowedContentTypes = []
-        panel.message = String(localized: "Choose a comic archive (ZIP, CBZ, RAR, CBR, 7Z) or a folder of images.")
+        panel.message = String(localized: "Choose a comic archive (ZIP, CBZ, RAR, CBR, 7Z, CB7, TAR, CBT), a PDF, or a folder of images.")
         guard let window = view.window else { return }
         panel.beginSheetModal(for: window) { [weak self] r in
             if r == .OK, let url = panel.url { self?.open(url) }

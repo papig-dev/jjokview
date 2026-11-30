@@ -6,14 +6,20 @@ enum ImageFiles {
     static let extensions: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif", "jxl"]
     static let zipExtensions: Set<String> = ["zip", "cbz"]
     static let otherArchiveExtensions: Set<String> = ["rar", "cbr", "7z", "cb7", "tar", "cbt"]
-    static var archiveExtensions: Set<String> { zipExtensions.union(otherArchiveExtensions) }
+    /// PDF도 권 하나로 다룬다(폴더 안의 PDF들 = 시리즈). 압축 안의 PDF는 열지 않는다.
+    static let pdfExtensions: Set<String> = ["pdf"]
+    static var archiveExtensions: Set<String> { zipExtensions.union(otherArchiveExtensions).union(pdfExtensions) }
+    static func isPDF(_ url: URL) -> Bool { pdfExtensions.contains(url.pathExtension.lowercased()) }
 
     /// ImageIO가 이 형식들만 디코딩하게 한다(프로세스 전체). 압축 안의 파일은 남이 만든 입력이라,
     /// 만화에 안 쓰는 드문 형식의 디코더(실제 iOS 공격이 이런 경로로 들어왔다)를 아예 열지 않는다.
-    /// icns는 앱 아이콘·알림 창 그림용. 확장자 목록(`extensions`)을 바꾸면 여기도 맞출 것.
+    /// icns는 앱 아이콘·알림 창 그림용. jpeg-2000은 PDF 안의 JPX 이미지용(CoreGraphics가 PDF를 그릴 때도 이 목록을 따라서,
+    /// 빼면 스캔 책 PDF가 빈 쪽으로 나온다 — 실측). 확장자 목록(`extensions`)을 바꾸면 여기도 맞출 것.
     static let decoderTypes = ["public.jpeg", "public.png", "com.compuserve.gif", "org.webmproject.webp", "com.microsoft.bmp",
-                               "public.tiff", "public.heic", "public.heif", "public.avif", "public.jpeg-xl", "com.apple.icns"]
+                               "public.tiff", "public.heic", "public.heif", "public.avif", "public.jpeg-xl", "public.jpeg-2000",
+                               "com.apple.icns"]
 
+    /// 프로세스에서 한 번만 부를 수 있다(두 번째 호출은 -50으로 실패). 앱 시작 때 부른다.
     static func restrictDecoders() {
         guard #available(macOS 14.2, *) else { return }   // 14.0–14.1은 API가 없다(확장자 검사만)
         let status = CGImageSourceSetAllowableTypes(decoderTypes as CFArray)
@@ -77,6 +83,7 @@ struct Page {
         case file(URL)
         case zip(ZipArchive, ZipArchive.Entry)
         case libarchive(LibArchiveReader, Int)
+        case pdf(PDFSource, Int)
     }
 
     /// 북마크 앵커. 디코딩된 이름이 아니라 원본 바이트의 해시라서 인코딩을 바꿔도 유지된다.
@@ -89,7 +96,14 @@ struct Page {
         case .file(let url): return try Data(contentsOf: url, options: .mappedIfSafe)
         case .zip(let z, let e): return try z.data(of: e)
         case .libarchive(let r, let i): return try r.data(at: i)
+        case .pdf(let s, let i): return try s.data(i)
         }
+    }
+
+    /// 이미지를 풀지 않고 아는 픽셀 크기(PDF). 나머지는 nil(헤더를 읽어 잰다).
+    var intrinsicSize: CGSize? {
+        if case .pdf(let s, let i) = ref { return s.pixelSize(i) }
+        return nil
     }
 
     /// 이미지 크기만 알아내기 위한 앞부분. 풀기 전인 solid 페이지는 nil.
@@ -101,6 +115,7 @@ struct Page {
             return try? fh.read(upToCount: 65_536)
         case .zip(let z, let e): return try? z.prefix(of: e, count: 65_536)
         case .libarchive(let r, let i): return r.isReady(i) ? try? r.data(at: i) : nil
+        case .pdf: return nil
         }
     }
 }
