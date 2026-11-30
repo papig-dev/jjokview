@@ -84,6 +84,17 @@ final class ImagePipeline {
     private let cache = NSCache<KeyBox, CGImageBox>()
     private let sizeLock = NSLock()
     private var sizes: [String: [Int: CGSize]] = [:]
+    /// 읽기·디코딩에 실패한 쪽과 이유(sizeLock으로 보호). 화면이 빈 검은 칸 대신 안내를 띄운다.
+    private var failures: [String: [Int: String]] = [:]
+
+    func failure(book: Book, page: Int) -> String? {
+        sizeLock.lock(); defer { sizeLock.unlock() }
+        return failures[book.cacheKey]?[page]
+    }
+
+    private func recordFailure(_ book: Book, _ page: Int, _ message: String) {
+        sizeLock.lock(); failures[book.cacheKey, default: [:]][page] = message; sizeLock.unlock()
+    }
     private let queue = OperationQueue()
     /// 보정(특히 AI, 한 장 0.2~0.5초)은 따로 돌린다. 같은 큐에 있으면 미리 읽기 AI가 자리를 차지해 지금 쪽 디코딩이 밀린다.
     private let enhanceQueue = OperationQueue()
@@ -169,9 +180,14 @@ final class ImagePipeline {
             var image: CGImage?
             // AI를 끈 뒤에 남은 AI 요청은 건너뛴다(세션을 다시 만들어 메모리를 붙잡지 않게, 대체 결과가 AI 키로 캐시되지 않게).
             let staleAI = { sharpen == .ai && aiGeneration != AIUpscaler.shared.generation }
-            if !staleAI(), let data = try? book.pages[page].data() {
+            var data: Data?
+            if !staleAI() {
+                do { data = try book.pages[page].data() } catch { self.recordFailure(book, page, error.localizedDescription) }
+            }
+            if !staleAI(), let data {
                 let plain = Key(book: key.book, page: key.page, maxPixel: key.maxPixel, sharpen: .off)
                 image = (sharpen != .off ? self.cached(plain) : nil) ?? Self.decode(data, maxPixel: key.maxPixel)
+                if image == nil { self.recordFailure(book, page, String(localized: "This image couldn’t be decoded.")) }
                 if let img = image {
                     if self.knownSize(book: book, page: page) == nil, let s = Self.size(of: data) {
                         self.sizeLock.lock(); self.sizes[book.cacheKey, default: [:]][page] = s; self.sizeLock.unlock()

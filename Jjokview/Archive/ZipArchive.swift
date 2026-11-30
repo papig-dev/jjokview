@@ -192,6 +192,8 @@ final class ZipArchive {
                 if id == 0x7075 { unicodeName = Self.unicodePath(body, originalName: name) }
             }
             let dataStart = pos + 30 + UInt64(nameLen) + UInt64(extraLen)
+            // 이름·extra가 파일 끝을 넘는 잘린 헤더. 아래 뺄셈(end - dataStart)이 음수가 되지 않게 먼저 멈춘다.
+            guard dataStart < size else { break }
             if flags & 0x8 != 0 && csize == 0 {
                 // 크기가 뒤의 데이터 디스크립터에 있다. 다음 로컬 헤더까지를 데이터로 본다.
                 let next = try findSignature(from: dataStart) ?? size
@@ -204,7 +206,6 @@ final class ZipArchive {
                     csize = end - dataStart
                 }
             }
-            guard dataStart < size else { break }
             // 파일 끝에서 잘린 마지막 엔트리: 버리지 않고 남은 데이터까지만 쓴다(JPEG는 윗부분이 보인다).
             let truncated = csize > size - dataStart
             if truncated { csize = size - dataStart }

@@ -100,10 +100,18 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     func windowWillClose(_ notification: Notification) {
         controller.savePosition()
         LibraryStore.shared.flush()
+        // 자동 넘기기를 끄지 않으면 디스플레이 링크가 창을 붙잡고, 화면 잠자기 방지도 앱을 끌 때까지 남는다.
+        controller.setAutoPlay(false)
+        reader.stopAutoPlayTimers()
         Self.all.removeAll { $0 === self }
+        ReaderController.releaseAIIfUnused()
     }
 
     func windowDidEnterFullScreen(_ notification: Notification) { reader.refresh() }
+    /// 전체 화면에서는 툴바·메뉴 막대를 숨겨 쪽이 화면을 꽉 채운다. 마우스를 맨 위로 올리면 나타난다.
+    func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions = []) -> NSApplication.PresentationOptions {
+        [.fullScreen, .autoHideMenuBar, .autoHideToolbar]
+    }
     func windowDidExitFullScreen(_ notification: Notification) { reader.refresh() }
 
     @objc func toggleSidebar(_ sender: Any?) {
@@ -206,7 +214,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
             item.label = String(localized: "Auto Advance")
             autoPlayView = b
         case Item.bookmark:
-            let b = NSButton(image: NSImage(systemSymbolName: "bookmark", accessibilityDescription: nil)!,
+            let b = NSButton(image: NSImage(systemSymbolName: "bookmark", accessibilityDescription: String(localized: "Bookmark"))!,
                              target: self, action: #selector(bookmarkTapped(_:)))
             b.bezelStyle = .texturedRounded
             b.toolTip = String(localized: "Add or remove a bookmark on this page (B, ⌘D)")
@@ -251,7 +259,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         directionControl?.selectedSegment = s.direction == .leftToRight ? 0 : 1
         directionControl?.isEnabled = has && s.layout != .vertical
         bookmarkButton?.image = NSImage(systemSymbolName: controller.isCurrentBookmarked ? "bookmark.fill" : "bookmark",
-                                        accessibilityDescription: nil)
+                                        accessibilityDescription: controller.isCurrentBookmarked
+                                            ? String(localized: "Remove Bookmark") : String(localized: "Add Bookmark"))
         pageField?.stringValue = controller.pageLabel
         autoPlayView?.update(playing: controller.autoPlaying, vertical: s.layout == .vertical, enabled: controller.hasBook)
         if let pop = sharpenPopup {
@@ -359,7 +368,34 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         add(.fitPage); add(.fitWidth); add(.fitOriginal)
         menu.addItem(.separator())
         add(.goToPage); add(.toggleAutoPlay); add(.toggleFullScreen)
+        menu.addItem(.separator())
+        for (title, action) in [(String(localized: "Copy Page"), #selector(copy(_:))),
+                                (String(localized: "Show in Finder"), #selector(showInFinder(_:)))] {
+            let mi = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            mi.target = self
+            menu.addItem(mi)
+        }
         return menu
+    }
+
+    /// 편집 › 복사(⌘C): 지금 쪽의 원본 이미지를 클립보드로. 쪽 나누기 중이어도 원본 한 장 전체.
+    @objc func copy(_ sender: Any?) {
+        guard let book = controller.book else { return }
+        let page = controller.currentPage
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let image = (try? book.pages[page].data()).flatMap { NSImage(data: $0) }
+            DispatchQueue.main.async {
+                guard let self, let image else { NSSound.beep(); return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.writeObjects([image])
+                self.controller.showToast(String(localized: "Copied page \(page + 1)"))
+            }
+        }
+    }
+
+    @objc func showInFinder(_ sender: Any?) {
+        guard let url = controller.book?.volume.fileURL else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
     @objc func setEncoding(_ sender: NSMenuItem) {
@@ -395,6 +431,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         }
         if item.action == #selector(deleteAllBookmarks(_:)) { return !c.bookmarks.isEmpty }
         if item.action == #selector(allowFolderAccess(_:)) { return c.hasBook }
+        if item.action == #selector(copy(_:)) || item.action == #selector(showInFinder(_:)) { return c.hasBook }
         guard let action = item.representedObject as? KeyAction else { return true }
         let s = c.settings
         switch action {
@@ -414,7 +451,9 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         case .toggleAutoPlay: item.state = c.autoPlaying ? .on : .off
         case .toggleFullScreen:
             let full = window?.styleMask.contains(.fullScreen) == true
-            item.title = full ? String(localized: "Exit Full Screen") : String(localized: "Enter Full Screen")
+            // 메뉴를 만들 때 붙인 단축키 표시("    ↩ F")는 남긴다.
+            let hint = item.title.range(of: "    ").map { String(item.title[$0.lowerBound...]) } ?? ""
+            item.title = (full ? String(localized: "Exit Full Screen") : String(localized: "Enter Full Screen")) + hint
         default: break
         }
         // 메모 입력 중에는 쪽·권 이동 메뉴가 ⌘↑ ⌘[ 같은 편집 키를 가로채지 않게 한다.

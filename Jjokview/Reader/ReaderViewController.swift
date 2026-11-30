@@ -30,15 +30,22 @@ final class ReaderViewController: NSViewController {
         root.wantsLayer = true
         root.layer?.backgroundColor = NSColor.black.cgColor
         root.registerForDraggedTypes([.fileURL])
+        applyBackground()
+        NotificationCenter.default.addObserver(forName: AppPreferences.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.applyBackground()
+        }
         root.onDrop = { [weak self] url in self?.open(url) }
         view = root
         for v in [spread, strip] as [NSScrollView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             root.addSubview(v)
+            // 읽기 화면은 툴바 아래(safe area)부터. 툴바 밑으로 깔면 "화면에 맞춤"이 툴바 높이만큼 쪽 위를 가렸다.
+            // 전체 화면에서 툴바가 자동으로 숨으면 safe area가 화면 전체가 되어 꽉 찬다.
+            v.automaticallyAdjustsContentInsets = false
             NSLayoutConstraint.activate([
                 v.leadingAnchor.constraint(equalTo: root.leadingAnchor),
                 v.trailingAnchor.constraint(equalTo: root.trailingAnchor),
-                v.topAnchor.constraint(equalTo: root.topAnchor),
+                v.topAnchor.constraint(equalTo: root.safeAreaLayoutGuide.topAnchor),
                 v.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             ])
         }
@@ -64,7 +71,10 @@ final class ReaderViewController: NSViewController {
         root.addSubview(bar)
         NSLayoutConstraint.activate([
             bar.centerXAnchor.constraint(equalTo: root.centerXAnchor),
-            bar.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -32).withPriority(.defaultHigh),
+            // 우선순위는 반드시 500(windowSizeStayPut) 아래로. 0.2.0에서 750으로 두었더니 "폭 ≤ 560" 필수 제약과 합쳐져
+            // 창이 592pt로 줄고 끌어도(510) 안 넓어졌다(전체 화면은 검게 나옴). 막대가 창 크기를 정하면 안 된다.
+            bar.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -32).withPriority(.defaultLow),
+            bar.widthAnchor.constraint(lessThanOrEqualTo: root.widthAnchor, constant: -32),
             bar.widthAnchor.constraint(lessThanOrEqualToConstant: 560),
             bar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
             bar.heightAnchor.constraint(equalToConstant: 210),
@@ -87,7 +97,8 @@ final class ReaderViewController: NSViewController {
             guard let self else { return }
             self.view.window?.makeFirstResponder(self.view)
         }
-        controller.clickTurn = { [weak self] forward in self?.perform(forward ? .nextPage : .previousPage) }
+        // 클릭도 스페이스처럼 쪽이 화면보다 크면 먼저 아래(위)로 스크롤한다(안 하면 확대 중 아래쪽을 건너뛴다).
+        controller.clickTurn = { [weak self] forward in self?.perform(forward ? .nextPage : .previousPage, scrollFirst: true) }
         controller.onDisplayChange = { [weak self] in self?.refresh() }
         // @Published는 값이 바뀌기 직전에 알린다. 바뀐 뒤에 처리하도록 다음 차례로 미룬다.
         controller.$autoPlaying.removeDuplicates().sink { [weak self] on in
@@ -132,9 +143,21 @@ final class ReaderViewController: NSViewController {
     private var debugTicks = 0
     #endif
 
-    private func updateAutoPlay(_ on: Bool) {
+    /// 쪽 바깥 여백 색(설정 창). 시작 화면(책 없음)은 늘 검정이라 root는 그대로 둔다.
+    private func applyBackground() {
+        let color = ReaderBackground.current.color
+        spread.backgroundColor = color
+        strip.backgroundColor = color
+    }
+
+    /// 창을 닫을 때. 디스플레이 링크는 target(self)을 강하게 잡아서 안 끊으면 창 전체가 메모리에 남는다.
+    func stopAutoPlayTimers() {
         pageTimer?.invalidate(); pageTimer = nil
         displayLink?.invalidate(); displayLink = nil
+    }
+
+    private func updateAutoPlay(_ on: Bool) {
+        stopAutoPlayTimers()
         guard on else { return }
         if controller.settings.layout == .vertical {
             // 화면 주사율에 맞춰 조금씩 흘린다.
@@ -206,7 +229,7 @@ final class ReaderViewController: NSViewController {
 
     // MARK: - 동작
 
-    func perform(_ action: KeyAction, combo: KeyCombo? = nil) {
+    func perform(_ action: KeyAction, combo: KeyCombo? = nil, scrollFirst: Bool? = nil) {
         #if DEBUG
         DebugDriver.log("perform \(action.rawValue) key=\(combo.map { String($0.keyCode) } ?? "-") auto=\(controller.autoPlaying)")
         #endif
@@ -216,12 +239,12 @@ final class ReaderViewController: NSViewController {
             controller.setAutoPlay(false)
             return
         }
-        performAction(action, combo: combo)
+        performAction(action, combo: combo, scrollFirst: scrollFirst ?? Self.scrollsFirst(combo))
         // 자동 넘기기 중에 손으로 쪽을 넘기면 간격을 처음부터 다시 센다.
         if [.nextPage, .previousPage, .firstPage, .lastPage, .forward10, .back10].contains(action) { restartPageTimer() }
     }
 
-    private func performAction(_ action: KeyAction, combo: KeyCombo?) {
+    private func performAction(_ action: KeyAction, combo: KeyCombo?, scrollFirst: Bool) {
         let c = controller
         let vertical = c.settings.layout == .vertical
         var action = action
@@ -236,13 +259,13 @@ final class ReaderViewController: NSViewController {
             if vertical {
                 let isLine = combo.map { $0.keyCode == UInt16(kVK_DownArrow) } ?? false
                 if !(isLine ? strip.lineDown() : strip.pageDown()) { c.reachedEnd() }
-            } else if c.settings.fit != .page, Self.scrollsFirst(combo), spread.pageDownOrNext() {
+            } else if c.settings.fit != .page, scrollFirst, spread.pageDownOrNext() {
             } else { c.next() }
         case .previousPage:
             if vertical {
                 let isLine = combo.map { $0.keyCode == UInt16(kVK_UpArrow) } ?? false
                 if !(isLine ? strip.lineUp() : strip.pageUp()) { c.reachedStartVertical() }
-            } else if c.settings.fit != .page, Self.scrollsFirst(combo), spread.pageUpOrPrevious() {
+            } else if c.settings.fit != .page, scrollFirst, spread.pageUpOrPrevious() {
             } else { c.previous() }
         case .firstPage: c.first()
         case .lastPage: c.last()
@@ -309,7 +332,9 @@ final class ReaderViewController: NSViewController {
         alert.addButton(withTitle: String(localized: "Cancel"))
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] r in
-            if r == .alertFirstButtonReturn, let n = Int(field.stringValue) { self?.controller.goToPage(n - 1) }
+            if r == .alertFirstButtonReturn, let n = Int(field.stringValue.trimmingCharacters(in: .whitespaces)) {
+                self?.controller.goToPage(max(n, 1) - 1)   // n - 1은 Int.min에서 넘쳐 죽는다
+            }
         }
     }
 }
@@ -381,8 +406,9 @@ struct ReaderOverlay: View {
                 if let t = controller.toast {
                     Text(t)
                         .font(.callout)
+                        .multilineTextAlignment(.center)
                         .padding(.horizontal, 14).padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
                         .transition(.opacity)
                         .padding(.bottom, 24)
                 }

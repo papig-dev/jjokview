@@ -47,14 +47,14 @@ final class AccessBroker {
     }
 
     /// 형제 권(다음 권)을 열려면 부모 폴더 권한이 필요하다. 폴더를 미리 골라 둔 열기 창을 띄운다.
-    func requestFolderAccess(_ folder: URL, window: NSWindow?, completion: @escaping (URL?) -> Void) {
+    func requestFolderAccess(_ folder: URL, window: NSWindow?, message: String? = nil, completion: @escaping (URL?) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.directoryURL = folder
         panel.prompt = String(localized: "Allow Access")
-        panel.message = String(localized: "Allow access to this folder to move between volumes with [ and ].")
+        panel.message = message ?? String(localized: "Allow access to this folder to move between volumes with [ and ].")
         let handler: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { completion(nil); return }
             if let data = self.bookmark(for: url) { LibraryStore.shared.addFolderGrant(data) }

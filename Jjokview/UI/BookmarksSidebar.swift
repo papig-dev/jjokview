@@ -187,21 +187,25 @@ struct PageGrid: View {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 64, maximum: 96), spacing: 8)], spacing: 10) {
                     ForEach(book.pages.indices, id: \.self) { i in
-                        VStack(spacing: 3) {
-                            BookmarkThumbnail(controller: controller, page: i)
-                                .aspectRatio(0.72, contentMode: .fit)
-                                .overlay(RoundedRectangle(cornerRadius: 3)
-                                    .stroke(current.contains(i) ? Color.accentColor : .clear, lineWidth: 2.5))
-                            Text(verbatim: "\(i + 1)").font(.caption2.monospacedDigit())
-                                .foregroundStyle(current.contains(i) ? Color.accentColor : .secondary)
-                        }
-                        .id(i)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
+                        Button {
                             controller.goToPage(i)
                             controller.focusReader?()
+                        } label: {
+                            VStack(spacing: 3) {
+                                BookmarkThumbnail(controller: controller, page: i)
+                                    .aspectRatio(0.72, contentMode: .fit)
+                                    .overlay(RoundedRectangle(cornerRadius: 3)
+                                        .stroke(current.contains(i) ? Color.accentColor : .clear, lineWidth: 2.5))
+                                Text(verbatim: "\(i + 1)").font(.caption2.monospacedDigit())
+                                    .foregroundStyle(current.contains(i) ? Color.accentColor : .secondary)
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .id(i)
                         .help(Text("Go to page \(i + 1)"))
+                        .accessibilityLabel(Text("Go to page \(i + 1)"))
+                        .accessibilityAddTraits(current.contains(i) ? .isSelected : [])
                     }
                 }
                 .padding(10)

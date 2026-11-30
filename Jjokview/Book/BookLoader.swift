@@ -56,17 +56,91 @@ final class ArchiveCache {
         others = others.filter { $0.key == url }
     }
 
-    func other(_ url: URL, key: String) throws -> LibArchiveReader {
+    /// - Parameter parts: 분할 압축의 조각들(첫 조각부터). `url`은 대표 조각.
+    func other(_ url: URL, parts: [URL]? = nil, key: String) throws -> LibArchiveReader {
         lock.lock(); defer { lock.unlock() }
         if let r = others[url] { return r }
-        let r = try LibArchiveReader(url: url, cacheKey: key)
+        let r = try LibArchiveReader(url: url, parts: parts, cacheKey: key)
         others[url] = r
         return r
     }
+
+    /// 암호 ZIP을 libarchive로 연다. 입력한 암호 → 이번 실행에서 맞았던 암호 순서로 시도한다.
+    /// 맞는 암호가 없으면 `ArchivePasswordError`(입력 요청 / 틀림)를 던진다.
+    func encryptedZip(_ url: URL, key: String, passwordKey: String) throws -> LibArchiveReader {
+        lock.lock(); defer { lock.unlock() }
+        if let r = others[url] { return r }
+        let passwords = ArchivePasswords.shared
+        let (entered, remembered) = passwords.candidates(for: passwordKey)
+        for pw in [entered].compactMap({ $0 }) + remembered {
+            do {
+                let r = try LibArchiveReader(url: url, cacheKey: key, passphrase: pw)
+                passwords.confirm(pw, for: passwordKey)
+                others[url] = r
+                return r
+            } catch LibArchiveReader.ReaderError.wrongPassword {
+                continue
+            }
+        }
+        let file = url.lastPathComponent
+        if entered != nil {
+            passwords.forgetEntered(for: passwordKey)
+            throw ArchivePasswordError.incorrect(file: file, key: passwordKey)
+        }
+        throw ArchivePasswordError.required(file: file, key: passwordKey)
+    }
+}
+
+/// 암호 ZIP의 엔트리를 libarchive 쪽 엔트리 번호와 짝지은 것. 목록·이름은 우리 ZIP 파서(인코딩 판정 포함)를 그대로 쓰고,
+/// 데이터만 libarchive가 암호를 풀어 준다. 짝은 이름 원본 바이트(또는 UTF-8 이름)로 맞춘다.
+struct ZipDecryptor {
+    let reader: LibArchiveReader
+    private var map: [Int: Int] = [:]
+
+    init(reader: LibArchiveReader, zip: ZipArchive) {
+        self.reader = reader
+        var queues: [Data: [Int]] = [:]
+        for e in reader.entries {
+            var keys: [Data] = []
+            if !e.rawName.isEmpty { keys.append(e.rawName) }
+            if let u = e.utf8Name { keys.append(Data(u.utf8)) }
+            for k in Set(keys) { queues[k, default: []].append(e.index) }
+        }
+        var used = Set<Int>()
+        for (j, e) in zip.entries.enumerated() where !e.isDirectory {
+            var keys = [e.rawName]
+            if let u = e.unicodeName { keys.append(Data(u.utf8)) }
+            for k in keys {
+                guard let q = queues[k], let hit = q.first(where: { !used.contains($0) }) else { continue }
+                used.insert(hit)
+                map[j] = hit
+                break
+            }
+        }
+    }
+
+    /// ZIP 엔트리 번호(z.entries의 위치) → libarchive 엔트리 번호.
+    func libIndex(ofZipEntry j: Int) -> Int? { map[j] }
 }
 
 enum BookLoader {
-    static func isZip(_ url: URL) -> Bool { ImageFiles.zipExtensions.contains(url.pathExtension.lowercased()) }
+    /// 확장자가 zip/cbz여도 내용이 RAR·7z·TAR면 libarchive로 연다(이름만 .cbz인 파일이 흔하다).
+    /// 반대(.cbr인데 zip)는 지금처럼 libarchive로 연다. 경로를 바꾸면 책 ID(r:/z:)가 바뀌어 북마크·위치를 잃는다.
+    static func isZip(_ url: URL) -> Bool {
+        guard ImageFiles.zipExtensions.contains(url.pathExtension.lowercased()) else { return false }
+        return !looksLikeOtherArchive(url)
+    }
+
+    static func looksLikeOtherArchive(_ url: URL) -> Bool {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? h.close() }
+        guard let d = try? h.read(upToCount: 262), d.count >= 6 else { return false }
+        let b = [UInt8](d)
+        if b.starts(with: [0x52, 0x61, 0x72, 0x21, 0x1A, 0x07]) { return true }          // Rar!
+        if b.starts(with: [0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C]) { return true }          // 7z
+        if b.count >= 262, Array(b[257..<262]) == Array("ustar".utf8) { return true }   // tar
+        return false
+    }
 
     // MARK: - 시리즈 구성
 
@@ -74,6 +148,9 @@ enum BookLoader {
     static func shelf(for url: URL, cache: ArchiveCache, preferred: (([VolumeRef]) -> Int?)? = nil) throws -> Shelf {
         var isDir: ObjCBool = false
         FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir)
+        // 분할 압축의 뒤 조각(part2, .r03, .002)을 열었으면 묶음의 첫 조각으로 연다.
+        var url = url
+        if !isDir.boolValue, let rep = MultipartArchive.representativeURL(for: url) { url = rep }
 
         if isDir.boolValue {
             let children = try listFolder(url)
@@ -81,20 +158,21 @@ enum BookLoader {
                 return siblingShelf(for: .folder(url), in: url.deletingLastPathComponent())
             }
             // 이미지 없이 권(폴더·압축)만 있으면 시리즈 폴더로 본다(웹툰 회차 폴더, 권 zip 모음).
-            let volumes = children.compactMap(volumeRef(for:)).sorted(by: VolumeRef.naturalOrder)
+            let volumes = volumeRefs(children).sorted(by: VolumeRef.naturalOrder)
             guard !volumes.isEmpty else { throw BookLoaderError.noImages }
             return Shelf(volumes: volumes, index: preferred?(volumes) ?? 0)
         }
 
         let ext = url.pathExtension.lowercased()
-        guard ImageFiles.archiveExtensions.contains(ext) else {
+        guard ImageFiles.archiveExtensions.contains(ext) || MultipartArchive.isPartName(url.lastPathComponent) else {
             if ImageFiles.isImage(url.lastPathComponent) {
                 return siblingShelf(for: .folder(url.deletingLastPathComponent()), in: url.deletingLastPathComponent().deletingLastPathComponent())
             }
             throw BookLoaderError.unsupported
         }
 
-        if isZip(url) {
+        // 분할 ZIP(.z01 + .zip, .zip.001)은 우리 파서로 못 읽는다. libarchive가 한 권으로 연다.
+        if isZip(url), case .single = MultipartArchive.resolve(url) {
             let z = try cache.zip(url)
             let enc = FilenameDecoder.detect(z.entries.map(rawName))
             let names = z.entries.map { FilenameDecoder.decode(rawName($0), using: enc) }
@@ -123,7 +201,7 @@ enum BookLoader {
         guard let children = try? listFolder(parent) else {
             return Shelf(volumes: [volume], index: 0, needsFolderAccess: parent)
         }
-        var volumes = children.compactMap(volumeRef(for:)).sorted(by: VolumeRef.naturalOrder)
+        var volumes = volumeRefs(children).sorted(by: VolumeRef.naturalOrder)
         if !volumes.contains(volume) { volumes.append(volume) }
         return Shelf(volumes: volumes, index: volumes.firstIndex(of: volume) ?? 0)
     }
@@ -131,6 +209,12 @@ enum BookLoader {
     private static func listFolder(_ url: URL) throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey],
                                                     options: [.skipsHiddenFiles])
+    }
+
+    /// 폴더 안의 권들. 분할 압축은 첫 조각 하나만 권으로 센다(`]`로 part2에 들어가지 않게).
+    private static func volumeRefs(_ children: [URL]) -> [VolumeRef] {
+        let hidden = MultipartArchive.hiddenNames(in: children)
+        return children.filter { !hidden.contains($0.lastPathComponent) }.compactMap(volumeRef(for:))
     }
 
     private static func volumeRef(for url: URL) -> VolumeRef? {
@@ -166,19 +250,37 @@ enum BookLoader {
         case .archive(let url):
             let fp = try cache.fingerprint(url)
             let series = "s:" + url.deletingLastPathComponent().path.precomposedStringWithCanonicalMapping
-            if isZip(url) {
-                return try zipBook(cache.zip(url), volume: volume, fingerprint: "z:" + fp, seriesKey: series, prefix: nil, override: override)
+            var parts: [URL]?
+            switch MultipartArchive.resolve(url) {
+            case .single: break
+            case .parts(let p): parts = p
+            case .failure(let e): throw e
             }
-            return try libarchiveBook(url, volume: volume, fingerprint: "r:" + fp, seriesKey: series, cache: cache, override: override)
+            if parts == nil, isZip(url) {
+                let z = try cache.zip(url)
+                return try zipBook(z, volume: volume, fingerprint: "z:" + fp, seriesKey: series, prefix: nil, override: override,
+                                   decryptor: decryptor(for: z, url: url, fingerprint: "z:" + fp, cache: cache))
+            }
+            return try libarchiveBook(url, parts: parts, volume: volume, fingerprint: "r:" + fp, seriesKey: series, cache: cache, override: override)
 
         case .nested(let outerURL, let path):
             let outer = try cache.zip(outerURL)
             let enc = FilenameDecoder.detect(outer.entries.map(rawName))
-            guard let entry = outer.entries.first(where: { FilenameDecoder.decode(rawName($0), using: enc) == path }) else {
+            guard let j = outer.entries.firstIndex(where: { FilenameDecoder.decode(rawName($0), using: enc) == path }) else {
                 throw BookLoaderError.noImages
             }
-            // 바깥이 무압축(STORED)이면 풀지 않고 그 구간을 바로 zip으로 연다(실측 약 1.5ms).
-            let source: ByteSource = try outer.storedSlice(of: entry) ?? DataByteSource(data: outer.data(of: entry))
+            let entry = outer.entries[j]
+            let source: ByteSource
+            if entry.isEncrypted {
+                // 암호 걸린 바깥 zip: 권 zip 하나를 libarchive로 풀어 메모리에서 연다.
+                let outerKey = "z:" + (try cache.fingerprint(outerURL))
+                guard let d = try decryptor(for: outer, url: outerURL, fingerprint: outerKey, cache: cache),
+                      let li = d.libIndex(ofZipEntry: j) else { throw ZipArchive.ZipError.encrypted }
+                source = DataByteSource(data: try d.reader.data(at: li))
+            } else {
+                // 바깥이 무압축(STORED)이면 풀지 않고 그 구간을 바로 zip으로 연다(실측 약 1.5ms).
+                source = try outer.storedSlice(of: entry) ?? DataByteSource(data: outer.data(of: entry))
+            }
             let inner = try ZipArchive(source: source)
             let fp = try cache.fingerprint(outerURL) + "/" + Hashing.hex(entry.rawName, length: 16)
             return try zipBook(inner, volume: volume, fingerprint: "n:" + fp, seriesKey: "o:" + (try cache.fingerprint(outerURL)),
@@ -186,18 +288,27 @@ enum BookLoader {
 
         case .archiveFolder(let outerURL, let prefix):
             let fp = try cache.fingerprint(outerURL)
-            return try zipBook(cache.zip(outerURL), volume: volume, fingerprint: "f:" + fp + "#" + prefix,
-                               seriesKey: "o:" + fp, prefix: prefix, override: override)
+            let z = try cache.zip(outerURL)
+            return try zipBook(z, volume: volume, fingerprint: "f:" + fp + "#" + prefix,
+                               seriesKey: "o:" + fp, prefix: prefix, override: override,
+                               decryptor: decryptor(for: z, url: outerURL, fingerprint: "z:" + fp, cache: cache))
         }
     }
 
+    /// 암호 걸린 이미지 엔트리가 있으면 libarchive로 풀 준비를 한다(암호가 없거나 틀리면 ArchivePasswordError). 없으면 nil.
+    private static func decryptor(for z: ZipArchive, url: URL, fingerprint: String, cache: ArchiveCache) throws -> ZipDecryptor? {
+        guard z.entries.contains(where: { $0.isEncrypted && !$0.isDirectory }) else { return nil }
+        let reader = try cache.encryptedZip(url, key: fingerprint.replacingOccurrences(of: ":", with: "_"), passwordKey: fingerprint)
+        return ZipDecryptor(reader: reader, zip: z)
+    }
+
     private static func zipBook(_ z: ZipArchive, volume: VolumeRef, fingerprint: String, seriesKey: String,
-                                prefix: String?, override: NameEncoding) throws -> Book {
+                                prefix: String?, override: NameEncoding, decryptor: ZipDecryptor? = nil) throws -> Book {
         let raws = z.entries.map(rawName)
         let detected = FilenameDecoder.detect(raws)
         let enc = override == .automatic ? detected : override
         var pages: [Page] = []
-        for (e, raw) in zip(z.entries, raws) where !e.isDirectory {
+        for (j, (e, raw)) in zip(z.entries, raws).enumerated() where !e.isDirectory {
             let name = FilenameDecoder.decode(raw, using: enc)
             guard ImageFiles.isImage(name) else { continue }
             // 권 폴더(prefix)는 시리즈를 만들 때 자동 판정 인코딩으로 정했다. 사용자가 인코딩을 바꿔도
@@ -206,7 +317,13 @@ enum BookLoader {
                 let autoName = enc == detected ? name : FilenameDecoder.decode(raw, using: detected)
                 if (autoName as NSString).deletingLastPathComponent != prefix { continue }
             }
-            pages.append(Page(id: Hashing.hex(e.rawName, length: 16), name: name, ref: .zip(z, e)))
+            var ref = Page.Ref.zip(z, e)
+            if e.isEncrypted {
+                // 압축 안의 압축(권 zip)이 암호면 풀 방법이 없다(libarchive는 파일로만 연다).
+                guard let decryptor else { throw ArchivePasswordError.nestedUnsupported(file: volume.displayName) }
+                if let li = decryptor.libIndex(ofZipEntry: j) { ref = .libarchive(decryptor.reader, li) }
+            }
+            pages.append(Page(id: Hashing.hex(e.rawName, length: 16), name: name, ref: ref))
         }
         pages.sort { NaturalSort.less($0.name, $1.name) }
         guard !pages.isEmpty else { throw BookLoaderError.noImages }
@@ -215,9 +332,9 @@ enum BookLoader {
                     pages: pages, detectedEncoding: detected, usedEncoding: enc, recovered: z.recovered, hasAmbiguousNames: ambiguous)
     }
 
-    private static func libarchiveBook(_ url: URL, volume: VolumeRef, fingerprint: String, seriesKey: String,
+    private static func libarchiveBook(_ url: URL, parts: [URL]? = nil, volume: VolumeRef, fingerprint: String, seriesKey: String,
                                        cache: ArchiveCache, override: NameEncoding) throws -> Book {
-        let reader = try cache.other(url, key: fingerprint.replacingOccurrences(of: ":", with: "_"))
+        let reader = try cache.other(url, parts: parts, key: fingerprint.replacingOccurrences(of: ":", with: "_"))
         // RAR5·7z는 이름이 유니코드로 저장된다. 오래된 RAR만 코드페이지라 원본 바이트로 판정한다.
         let raws = reader.entries.map { e in
             FilenameDecoder.RawName(bytes: e.rawName, utf8Flag: false, unicodeName: e.utf8Name)

@@ -5,6 +5,9 @@ import Foundation
 /// solid 압축은 뒤쪽 페이지를 보려면 앞을 모두 풀어야 한다(실측: 300MB solid 7z 마지막 장 약 12초).
 /// 그래서 목록은 헤더만 훑어 즉시 만들고, 페이지 데이터는 백그라운드 스레드 하나가 물리 순서대로
 /// 한 번 풀어 디스크 캐시에 쌓는다. 페이지 요청은 해당 파일이 생길 때까지 기다린다.
+/// 분할 압축은 조각 파일 목록(`parts`)을 libarchive에 그대로 넘긴다.
+/// 암호 ZIP(`passphrase`)은 풀린 내용을 디스크에 남기지 않도록 쪽마다 아카이브를 새로 열어 그 엔트리만 푼다
+/// (ZIP은 임의 접근이라 앞 엔트리는 건너뛰기만 한다).
 final class LibArchiveReader {
     struct Entry {
         var index: Int          // 아카이브 안의 물리 순서
@@ -16,19 +19,24 @@ final class LibArchiveReader {
 
     enum ReaderError: Error, LocalizedError {
         case open(String)
-        case encrypted
         case missing
+        /// 암호가 틀렸다(BookLoader가 ArchivePasswordError로 바꿔 알린다).
+        case wrongPassword
 
         var errorDescription: String? {
             switch self {
             case .open(let s): return String(localized: "Could not open the archive (\(s)).")
-            case .encrypted: return String(localized: "Password-protected archives are not supported yet.")
             case .missing: return String(localized: "The page could not be extracted.")
+            case .wrongPassword: return String(localized: "The password is incorrect.")
             }
         }
     }
 
     let url: URL
+    /// 실제로 읽는 파일들(분할 압축이면 조각 순서대로, 아니면 `url` 하나).
+    let parts: [URL]
+    private let passphrase: String?
+    private var randomAccess: Bool { passphrase != nil }
     private(set) var entries: [Entry] = []
     private let cacheDir: URL
     private let state = State()
@@ -44,11 +52,26 @@ final class LibArchiveReader {
         var cancelled = false
     }
 
-    init(url: URL, cacheKey: String) throws {
+    /// - Parameters:
+    ///   - parts: 분할 압축의 조각들(첫 조각부터). nil이면 `url` 하나.
+    ///   - passphrase: 암호 ZIP. 주면 첫 암호 엔트리를 끝까지 풀어 암호를 확인한다(틀리면 `wrongPassword`).
+    init(url: URL, parts: [URL]? = nil, cacheKey: String, passphrase: String? = nil) throws {
         self.url = url
+        self.parts = parts ?? [url]
+        self.passphrase = passphrase
         cacheDir = Self.cacheRoot.appendingPathComponent(cacheKey, isDirectory: true)
-        entries = try Self.list(url)
-        if entries.contains(where: \.isEncrypted) { throw ReaderError.encrypted }
+        do {
+            entries = try Self.list(self.parts)
+        } catch ReaderError.open(let message) where message.lowercased().contains("encrypt") {
+            // 7z 헤더 암호화, RAR 헤더 암호화 등: 목록부터 못 읽는다.
+            throw ArchivePasswordError.unsupported(file: url.lastPathComponent)
+        }
+        if let encrypted = entries.first(where: \.isEncrypted) {
+            guard passphrase != nil else { throw ArchivePasswordError.unsupported(file: url.lastPathComponent) }
+            // ZipCrypto는 암호 확인 바이트가 1바이트라 틀린 암호도 1/256로 통과한다. CRC까지 보려고 끝까지 푼다.
+            do { _ = try Self.readEntry(self.parts, passphrase: passphrase, index: encrypted.index) }
+            catch { throw ReaderError.wrongPassword }
+        }
     }
 
     deinit { cancel() }
@@ -63,14 +86,37 @@ final class LibArchiveReader {
         return base.appendingPathComponent("extracted", isDirectory: true)
     }
 
-    private static func list(_ url: URL) throws -> [Entry] {
+    private static func errorString(_ a: OpaquePointer) -> String {
+        archive_error_string(a).map { String(cString: $0) } ?? "unknown error"
+    }
+
+    /// 아카이브를 연다. 조각이 여럿이면 libarchive가 순서대로 이어 읽는다. 돌려받은 포인터는 archive_read_free로 놓을 것.
+    private static func open(_ parts: [URL], passphrase: String?) throws -> OpaquePointer {
         guard let a = archive_read_new() else { throw ReaderError.open("alloc") }
-        defer { archive_read_free(a) }
         archive_read_support_filter_all(a)
         archive_read_support_format_all(a)
-        guard archive_read_open_filename(a, url.path, 1 << 16) == ARCHIVE_OK else {
-            throw ReaderError.open(String(cString: archive_error_string(a)))
+        if let passphrase { archive_read_add_passphrase(a, passphrase) }
+        let r: Int32
+        if parts.count == 1 {
+            r = archive_read_open_filename(a, parts[0].path, 1 << 16)
+        } else {
+            // libarchive가 이름을 복사해 두므로 열고 나서 놓아도 된다.
+            let names = parts.map { strdup($0.path) }
+            defer { names.forEach { free($0) } }
+            var list: [UnsafePointer<CChar>?] = names.map { UnsafePointer($0) } + [nil]
+            r = list.withUnsafeMutableBufferPointer { archive_read_open_filenames(a, $0.baseAddress, 1 << 16) }
         }
+        guard r == ARCHIVE_OK else {
+            let message = errorString(a)
+            archive_read_free(a)
+            throw ReaderError.open(message)
+        }
+        return a
+    }
+
+    private static func list(_ parts: [URL]) throws -> [Entry] {
+        let a = try open(parts, passphrase: nil)
+        defer { archive_read_free(a) }
         var result: [Entry] = []
         var entry: OpaquePointer?
         var i = 0
@@ -78,7 +124,7 @@ final class LibArchiveReader {
             let r = archive_read_next_header(a, &entry)
             if r == ARCHIVE_EOF { break }
             guard r == ARCHIVE_OK || r == ARCHIVE_WARN, let e = entry else {
-                if result.isEmpty { throw ReaderError.open(String(cString: archive_error_string(a))) }
+                if result.isEmpty { throw ReaderError.open(errorString(a)) }
                 break   // 손상: 읽힌 데까지만 쓴다
             }
             if archive_entry_filetype(e) & mode_t(AE_IFMT) == mode_t(AE_IFREG) {
@@ -96,7 +142,7 @@ final class LibArchiveReader {
 
     /// 백그라운드 순차 해제를 시작한다. `indices`는 실제로 필요한 엔트리(이미지)만. 두 번 불러도 한 번만 돈다.
     func startExtraction(indices: Set<Int>) {
-        guard !started else { return }
+        guard !started, !randomAccess else { return }
         started = true
         let fm = FileManager.default
         let dir = cacheDir
@@ -109,24 +155,19 @@ final class LibArchiveReader {
         try? fm.removeItem(at: dir.appendingPathComponent(".complete"))
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let state = self.state
-        let url = self.url
-        let thread = Thread { Self.runExtraction(url: url, dir: dir, wanted: indices, state: state) }
+        let parts = self.parts
+        let thread = Thread { Self.runExtraction(parts: parts, dir: dir, wanted: indices, state: state) }
         thread.qualityOfService = .userInitiated
         thread.start()
     }
 
-    private static func runExtraction(url: URL, dir: URL, wanted: Set<Int>, state: State) {
+    private static func runExtraction(parts: [URL], dir: URL, wanted: Set<Int>, state: State) {
         func finish(_ error: Error?) {
             state.condition.lock(); state.finished = true; state.failure = error; state.condition.broadcast(); state.condition.unlock()
         }
-        guard let a = archive_read_new() else { finish(ReaderError.open("alloc")); return }
+        let a: OpaquePointer
+        do { a = try open(parts, passphrase: nil) } catch { finish(error); return }
         defer { archive_read_free(a) }
-        archive_read_support_filter_all(a)
-        archive_read_support_format_all(a)
-        guard archive_read_open_filename(a, url.path, 1 << 16) == ARCHIVE_OK else {
-            finish(ReaderError.open(String(cString: archive_error_string(a))))
-            return
-        }
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: 1 << 20, alignment: 16)
         defer { buffer.deallocate() }
         var entry: OpaquePointer?
@@ -139,7 +180,7 @@ final class LibArchiveReader {
             let r = archive_read_next_header(a, &entry)
             if r == ARCHIVE_EOF { break }
             guard r == ARCHIVE_OK || r == ARCHIVE_WARN else {
-                finish(ReaderError.open(String(cString: archive_error_string(a))))
+                finish(ReaderError.open(errorString(a)))
                 return
             }
             defer { i += 1 }
@@ -172,12 +213,14 @@ final class LibArchiveReader {
     private func file(for index: Int) -> URL { cacheDir.appendingPathComponent(String(index)) }
 
     func isReady(_ index: Int) -> Bool {
+        if randomAccess { return true }
         state.condition.lock(); defer { state.condition.unlock() }
         return state.extracted.contains(index)
     }
 
     /// 해당 엔트리가 풀릴 때까지 기다린다. 메인 스레드에서 부르면 안 된다.
     func data(at index: Int) throws -> Data {
+        if randomAccess { return try Self.readEntry(parts, passphrase: passphrase, index: index) }
         state.condition.lock()
         while !state.extracted.contains(index) && !state.finished && !state.cancelled {
             state.condition.wait()
@@ -187,6 +230,32 @@ final class LibArchiveReader {
         state.condition.unlock()
         if ready { return try Data(contentsOf: file(for: index), options: .mappedIfSafe) }
         throw err ?? ReaderError.missing
+    }
+
+    /// 엔트리 하나만 푼다(암호 ZIP용). 앞 엔트리는 건너뛴다. 호출마다 따로 열어서 여러 스레드에서 불러도 된다.
+    private static func readEntry(_ parts: [URL], passphrase: String?, index: Int) throws -> Data {
+        let a = try open(parts, passphrase: passphrase)
+        defer { archive_read_free(a) }
+        var entry: OpaquePointer?
+        var i = 0
+        while true {
+            let r = archive_read_next_header(a, &entry)
+            if r == ARCHIVE_EOF { throw ReaderError.missing }
+            guard r == ARCHIVE_OK || r == ARCHIVE_WARN else { throw ReaderError.open(errorString(a)) }
+            if i < index { archive_read_data_skip(a); i += 1; continue }
+            let bufSize = 1 << 20
+            let buffer = UnsafeMutableRawPointer.allocate(byteCount: bufSize, alignment: 16)
+            defer { buffer.deallocate() }
+            var data = Data()
+            while true {
+                let n = archive_read_data(a, buffer, bufSize)
+                if n < 0 { throw ReaderError.open(errorString(a)) }
+                if n == 0 { break }
+                data.append(buffer.assumingMemoryBound(to: UInt8.self), count: n)
+                if data.count > Int(ZipArchive.maxEntryBytes) { break }
+            }
+            return data
+        }
     }
 
     /// 7일 넘게 안 쓴 캐시와 총량 상한(5GB)을 넘는 오래된 캐시를 지운다.

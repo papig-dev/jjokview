@@ -1,11 +1,24 @@
 import CryptoKit
 import Foundation
+import ImageIO
 
 enum ImageFiles {
     static let extensions: Set<String> = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "avif", "jxl"]
     static let zipExtensions: Set<String> = ["zip", "cbz"]
     static let otherArchiveExtensions: Set<String> = ["rar", "cbr", "7z", "cb7", "tar", "cbt"]
     static var archiveExtensions: Set<String> { zipExtensions.union(otherArchiveExtensions) }
+
+    /// ImageIO가 이 형식들만 디코딩하게 한다(프로세스 전체). 압축 안의 파일은 남이 만든 입력이라,
+    /// 만화에 안 쓰는 드문 형식의 디코더(실제 iOS 공격이 이런 경로로 들어왔다)를 아예 열지 않는다.
+    /// icns는 앱 아이콘·알림 창 그림용. 확장자 목록(`extensions`)을 바꾸면 여기도 맞출 것.
+    static let decoderTypes = ["public.jpeg", "public.png", "com.compuserve.gif", "org.webmproject.webp", "com.microsoft.bmp",
+                               "public.tiff", "public.heic", "public.heif", "public.avif", "public.jpeg-xl", "com.apple.icns"]
+
+    static func restrictDecoders() {
+        guard #available(macOS 14.2, *) else { return }   // 14.0–14.1은 API가 없다(확장자 검사만)
+        let status = CGImageSourceSetAllowableTypes(decoderTypes as CFArray)
+        if status != noErr { NSLog("Jjokview: CGImageSourceSetAllowableTypes failed (\(status))") }
+    }
 
     static func isImage(_ name: String) -> Bool {
         guard !isJunk(name) else { return false }
@@ -14,7 +27,11 @@ enum ImageFiles {
 
     static func isArchive(_ name: String) -> Bool {
         guard !isJunk(name) else { return false }
-        return archiveExtensions.contains((name as NSString).pathExtension.lowercased())
+        let ext = (name as NSString).pathExtension.lowercased()
+        if archiveExtensions.contains(ext) { return true }
+        // 바이트 분할 조각(책.7z.001). .r00·.z01은 첫 파일(.rar·.zip)이 대표하므로 권으로 세지 않는다.
+        guard ext.count >= 3, ext.allSatisfy({ $0 >= "0" && $0 <= "9" }) else { return false }
+        return MultipartArchive.parse((name as NSString).lastPathComponent)?.style == .numbered
     }
 
     /// __MACOSX, AppleDouble(._), .DS_Store, Thumbs.db 등(윈도우에서 만든 만화 zip에는 Thumbs.db가 자주 섞여 있다).
@@ -115,7 +132,10 @@ enum VolumeRef: Equatable {
     var displayName: String {
         switch self {
         case .folder(let u): return u.lastPathComponent.precomposedStringWithCanonicalMapping
-        case .archive(let u): return u.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping
+        case .archive(let u):
+            // 분할 압축은 조각 표시를 뗀다(책.part1.rar → 책, 책.7z.001 → 책).
+            if let name = MultipartArchive.displayName(u.lastPathComponent) { return name.precomposedStringWithCanonicalMapping }
+            return u.deletingPathExtension().lastPathComponent.precomposedStringWithCanonicalMapping
         case .nested(_, let p): return ((p as NSString).lastPathComponent as NSString).deletingPathExtension
         case .archiveFolder(_, let p): return (p as NSString).lastPathComponent
         }

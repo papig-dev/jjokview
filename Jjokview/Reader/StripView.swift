@@ -112,7 +112,8 @@ final class StripScrollView: NSScrollView {
         let top = contentView.bounds.minY
         let i = frames.firstIndex { $0.maxY > top } ?? frames.count - 1
         let offset = frames[i].height > 0 ? Double((top - frames[i].minY) / frames[i].height) : 0
-        c.updateVertical(page: i, offset: max(0, min(offset, 1)))
+        let atEnd = contentView.bounds.maxY >= (documentView?.frame.height ?? 0) - 1
+        c.updateVertical(page: i, offset: max(0, min(offset, 1)), atEnd: atEnd)
     }
 
     /// 보이는 범위 위아래로 한 화면씩 여유를 두고 조각 레이어를 만든다. 벗어난 레이어는 지운다.
@@ -171,8 +172,11 @@ final class StripScrollView: NSScrollView {
                         }
                     }
                     c.pipeline.request(book, page: i, maxPixel: maxPixel, sharpen: sharpen,
-                                       priority: onScreen ? .veryHigh : .normal) { img in
-                        if let img { show(img, true) }
+                                       priority: onScreen ? .veryHigh : .normal) { [weak self] img in
+                        if let img { show(img, true); return }
+                        guard let self, self.controller?.book === book, let l = self.layers[i], l.contents == nil,
+                              let message = self.controller?.pipeline.failure(book: book, page: i) else { return }
+                        PageErrorBadge.show(on: l, message: message, scale: self.window?.backingScaleFactor ?? 2)
                     }
                 }
             }

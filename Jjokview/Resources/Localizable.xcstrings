@@ -121,6 +121,17 @@
         }
       }
     },
+    "Add Bookmark": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "북마크 추가"
+          }
+        }
+      }
+    },
     "Add a shortcut": {
       "extractionState": "manual",
       "localizations": {
@@ -193,6 +204,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "[ 와 ] 로 권을 넘기려면 이 폴더에 대한 접근을 허용하세요."
+          }
+        }
+      }
+    },
+    "Allow access to this folder to read all parts of the split archive.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분할 압축파일의 모든 조각을 읽으려면 이 폴더 접근을 허용해 주세요."
           }
         }
       }
@@ -351,6 +373,28 @@
         }
       }
     },
+    "Background": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "배경"
+          }
+        }
+      }
+    },
+    "Black": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "검정"
+          }
+        }
+      }
+    },
     "Bookmark": {
       "extractionState": "manual",
       "localizations": {
@@ -480,6 +524,17 @@
         }
       }
     },
+    "Clear Menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메뉴 지우기"
+          }
+        }
+      }
+    },
     "Click": {
       "localizations": {
         "ko": {
@@ -533,6 +588,17 @@
         }
       }
     },
+    "Copied page %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld쪽을 복사했습니다"
+          }
+        }
+      }
+    },
     "Copy": {
       "extractionState": "manual",
       "localizations": {
@@ -540,6 +606,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "복사"
+          }
+        }
+      }
+    },
+    "Copy Page": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쪽 복사"
           }
         }
       }
@@ -594,6 +671,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "오려두기"
+          }
+        }
+      }
+    },
+    "Dark Gray": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "짙은 회색"
           }
         }
       }
@@ -671,6 +759,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "읽기 방향"
+          }
+        }
+      }
+    },
+    "Display": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "화면"
           }
         }
       }
@@ -778,6 +877,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "쪽 번호를 입력하세요 (1–%lld)."
+          }
+        }
+      }
+    },
+    "Enter the password for “%@”. It is kept only until Jjokview quits.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”의 암호를 입력하세요. 암호는 쪽뷰를 끌 때까지만 기억합니다."
           }
         }
       }
@@ -1044,6 +1154,17 @@
         }
       }
     },
+    "Hide Toolbar": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "툴바 가리기"
+          }
+        }
+      }
+    },
     "In single-page view, split two-page scans into single pages (S)": {
       "extractionState": "manual",
       "localizations": {
@@ -1051,6 +1172,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "한쪽 보기에서 두 쪽짜리 스캔을 한쪽씩 나눠 보기 (S)"
+          }
+        }
+      }
+    },
+    "Incorrect password. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "암호가 틀렸습니다. 다시 입력해 주세요."
           }
         }
       }
@@ -1358,6 +1490,17 @@
         }
       }
     },
+    "Open": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "열기"
+          }
+        }
+      }
+    },
     "Open Download Page": {
       "localizations": {
         "ko": {
@@ -1433,13 +1576,13 @@
         }
       }
     },
-    "Password-protected archives are not supported yet.": {
+    "Password": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "암호가 걸린 압축파일은 아직 지원하지 않습니다."
+            "value": "암호"
           }
         }
       }
@@ -1616,6 +1759,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "삭제"
+          }
+        }
+      }
+    },
+    "Remove Bookmark": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "북마크 지우기"
           }
         }
       }
@@ -1891,6 +2045,17 @@
         }
       }
     },
+    "Show in Finder": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finder에서 보기"
+          }
+        }
+      }
+    },
     "Show or Hide Sidebar": {
       "extractionState": "manual",
       "localizations": {
@@ -2076,6 +2241,28 @@
         }
       }
     },
+    "The password for “%@” is incorrect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”의 암호가 틀렸습니다."
+          }
+        }
+      }
+    },
+    "The password is incorrect.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "암호가 틀렸습니다."
+          }
+        }
+      }
+    },
     "There is no next volume.": {
       "extractionState": "manual",
       "localizations": {
@@ -2142,6 +2329,28 @@
         }
       }
     },
+    "This image couldn’t be decoded.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그림 형식을 읽을 수 없습니다."
+          }
+        }
+      }
+    },
+    "This is part of a split archive. Allow access to its folder to read the other parts (starting with “%@”).": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분할 압축파일의 한 조각입니다. 나머지 조각(“%@”부터)을 읽으려면 이 폴더 접근을 허용해 주세요."
+          }
+        }
+      }
+    },
     "This is the first page.": {
       "extractionState": "manual",
       "localizations": {
@@ -2164,6 +2373,17 @@
         }
       }
     },
+    "This page couldn’t be shown": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 쪽을 표시할 수 없습니다"
+          }
+        }
+      }
+    },
     "This page is too large to open.": {
       "extractionState": "manual",
       "localizations": {
@@ -2171,6 +2391,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "이 쪽은 너무 커서 열 수 없습니다."
+          }
+        }
+      }
+    },
+    "This split archive is incomplete. The part “%@” is missing.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "분할 압축파일의 일부가 없습니다. “%@” 조각을 찾을 수 없습니다."
           }
         }
       }
@@ -2370,6 +2601,17 @@
         }
       }
     },
+    "White": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "흰색"
+          }
+        }
+      }
+    },
     "Window": {
       "extractionState": "manual",
       "localizations": {
@@ -2452,6 +2694,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld쪽"
+          }
+        }
+      }
+    },
+    "“%@” is a password-protected archive inside another archive. This is not supported yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”은(는) 압축파일 안에 든 암호 압축파일입니다. 아직 지원하지 않습니다."
+          }
+        }
+      }
+    },
+    "“%@” is password-protected.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”에 암호가 걸려 있습니다."
+          }
+        }
+      }
+    },
+    "“%@” is password-protected. Encrypted RAR and 7z archives are not supported yet (encrypted ZIP files are).": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”에 암호가 걸려 있습니다. 암호 걸린 RAR·7z는 아직 지원하지 않습니다(암호 ZIP은 열 수 있습니다)."
           }
         }
       }

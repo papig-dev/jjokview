@@ -47,6 +47,13 @@
 - 저장소(LibraryStore)는 메인 스레드 전용. 백그라운드로는 `store.recent` 복사본을 넘긴다. Codable은 `lenient`로 필드 누락·모르는 값 허용.
 - 열기 요청은 `requestID`로 늦게 온 결과를 버린다. 디코딩 콜백은 `controller.book === book`을 확인한다. 캐시 키는 `book.cacheKey`(지문+인코딩).
 - RAR/7z 해제 스레드는 reader가 아닌 공유 State만 잡는다(권을 넘기면 `cancel()`로 멈춤). `ArchiveCache.keepOnly`로 이전 파일을 놓는다.
+- 분할 압축(`Archive/MultipartArchive.swift`): `책.part1.rar…`, `책.rar+.r00…`, `책.7z.001…`(zip·rar·tar도), `책.z01…+책.zip`.
+  권 목록엔 첫 조각(.zip 분할은 .zip)만 보이고 뒤 조각을 열면 첫 조각으로 연다. libarchive `archive_read_open_filenames`로 이어 읽음
+  (시스템 3.7.4로 RAR4·RAR5 분할, 7z·zip 바이트 분할, zip .z01 분할 실측 확인). partN 이름이어도 RAR 헤더가 분할이 아니면 따로 권.
+  빠진 조각은 이름 번호 구멍 + RAR 끝 블록(다음 조각 있음)·7z 서명 헤더(전체 크기)로 찾아 이름으로 알린다. 폴더를 못 읽으면 폴더 권한 요청 후 다시 연다.
+- 암호: ZIP(ZipCrypto·AES)만 libarchive `archive_read_add_passphrase`로 푼다. 목록·이름은 우리 ZIP 파서, 데이터만 libarchive(`ZipDecryptor`가 이름 바이트로 짝).
+  풀린 내용은 디스크 캐시에 쓰지 않는다(쪽마다 열어 그 엔트리만). 암호는 메모리(`ArchivePasswords`)에만, 이번 실행에서 맞은 암호를 다음 권에 먼저 시도.
+  RAR/7z 암호는 3.7.4가 못 푼다(실측) → `ArchivePasswordError.unsupported`. 입력 창·폴더 권한은 `UI/ArchivePrompt.swift`, `showError(_:retry:)`로 다시 연다.
 - UI 문자열은 `String(localized:)` + `Resources/Localizable.xcstrings`(en 원문, ko 번역). 새 문자열 추가 시 ko도 채울 것.
 
 - 새 버전 알림(`App/UpdateChecker.swift`): 하루 한 번 GitHub `releases/latest`의 tag(`v0.1.0` 형식)만 읽고 다운로드 페이지를 연다.
@@ -85,5 +92,5 @@
   `JjokviewTests/CoreTests.swift` 회귀 테스트(22개)와 `Fixtures/`의 손상 zip으로 고정했다.
 
 ## 남은 일
-- unrar 소스 번들(암호 RAR, 분할 RAR), libarchive 3.8.x 번들(현재 시스템 3.7.4를 헤더 직접 선언으로 링크)
+- 암호 RAR/7z(unrar·7-Zip 소스 번들 필요), libarchive 3.8.x 번들(현재 시스템 3.7.4를 헤더 직접 선언으로 링크)
 - Metal CI 커널. (Sparkle 자동 설치는 하지 않기로 함 — 새 버전 알림 + 다운로드 페이지로 충분, 기능 우선. 2026-09-27)

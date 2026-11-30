@@ -91,6 +91,7 @@ final class SpreadScrollView: NSScrollView {
             layer.contentsRect = part.half == .left ? CGRect(x: 0, y: 0, width: 0.5, height: 1)
                 : part.half == .right ? CGRect(x: 0.5, y: 0, width: 0.5, height: 1) : CGRect(x: 0, y: 0, width: 1, height: 1)
             let maxPixel = plan.maxPixels[i]
+            PageErrorBadge.clear(layer)
             // 창 크기를 끄는 동안에는 지금 이미지를 늘려 보여주기만 한다(크기마다 디코딩·보정이 쌓이지 않게).
             if inLiveResize, layer.contents != nil, layer.value(forKey: "page") as? String == "\(book.cacheKey)#\(part.page)" { continue }
             let sharpen = inLiveResize ? .off : controller.settings.sharpen
@@ -100,10 +101,17 @@ final class SpreadScrollView: NSScrollView {
             layer.setValue(want, forKey: "want")
             if let img = controller.pipeline.cached(key) {
                 layer.contents = img
+                layer.backgroundColor = nil
                 layer.setValue(want, forKey: "done")
+            } else if let message = controller.pipeline.failure(book: book, page: part.page) {
+                layer.contents = nil
+                PageErrorBadge.show(on: layer, message: message, scale: window?.backingScaleFactor ?? 2)
             } else if layer.value(forKey: "done") as? String != want {
                 // 다른 책이나 다른 쪽의 이미지가 남아 보이지 않게 비운다.
-                if layer.value(forKey: "page") as? String != "\(book.cacheKey)#\(part.page)" { layer.contents = nil }
+                if layer.value(forKey: "page") as? String != "\(book.cacheKey)#\(part.page)" {
+                    layer.contents = nil
+                    layer.backgroundColor = NSColor(white: 0.12, alpha: 1).cgColor   // 세로 보기처럼 읽는 중인 칸을 보인다
+                }
                 // 보정(특히 AI)은 오래 걸린다. 그동안 보정 없는 이미지를 먼저 보여주고, 끝나면 바꿔 넣는다.
                 if sharpen != .off {
                     let plainKey = ImagePipeline.Key(book: key.book, page: key.page, maxPixel: key.maxPixel, sharpen: .off)
@@ -112,6 +120,7 @@ final class SpreadScrollView: NSScrollView {
                               layer.value(forKey: "done") as? String != want else { return }
                         CATransaction.begin(); CATransaction.setDisableActions(true)
                         layer.contents = img
+                        layer.backgroundColor = nil
                         CATransaction.commit()
                     }
                     if let img = controller.pipeline.cached(plainKey) {
@@ -125,11 +134,18 @@ final class SpreadScrollView: NSScrollView {
                 controller.pipeline.request(book, page: part.page, maxPixel: maxPixel, sharpen: sharpen,
                                             priority: .veryHigh) { [weak self, weak layer] img in
                     // 늦게 끝난 디코딩이 이미 바뀐 책·쪽에 들어가지 않게 한다.
-                    guard let self, let layer, let img, self.controller?.book === book,
+                    guard let self, let layer, self.controller?.book === book,
                           layer.value(forKey: "want") as? String == want,
                           self.controller?.currentView.contains(part) == true else { return }
+                    guard let img else {
+                        if layer.contents == nil, let message = self.controller?.pipeline.failure(book: book, page: part.page) {
+                            PageErrorBadge.show(on: layer, message: message, scale: self.window?.backingScaleFactor ?? 2)
+                        }
+                        return
+                    }
                     CATransaction.begin(); CATransaction.setDisableActions(true)
                     layer.contents = img
+                    layer.backgroundColor = nil
                     layer.setValue(want, forKey: "done")
                     CATransaction.commit()
                 }

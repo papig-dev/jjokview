@@ -1,4 +1,5 @@
 import XCTest
+import UniformTypeIdentifiers
 import zlib
 @testable import Jjokview
 
@@ -409,5 +410,117 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(shelf.volumes.count, 3)
         XCTAssertEqual(shelf.index, 1)
         XCTAssertEqual(VolumeRef.archive(opened), .archive(dir.appendingPathComponent("만화02.zip")))
+    }
+
+    // MARK: 악성·손상 입력 (2026-11-30)
+
+    /// 중앙 디렉터리 없이 데이터 디스크립터 플래그가 있고 extra 길이가 파일 끝을 넘는 40바이트 파일.
+    /// `end - dataStart` 뺄셈이 음수가 되어 앱이 죽었다(exit 133).
+    func testTruncatedLocalHeaderWithDataDescriptorDoesNotCrash() throws {
+        var d = Data()
+        func le16(_ v: UInt16) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        func le32(_ v: UInt32) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
+        le32(0x04034B50); le16(20); le16(0x8); le16(0); le32(0); le32(0); le32(0); le32(0)
+        le16(5); le16(100)
+        d.append(Data("a.jpg".utf8)); d.append(Data(repeating: 0, count: 5))
+        XCTAssertEqual(d.count, 40)
+        if let z = try? ZipArchive(source: DataByteSource(data: d)) {
+            for e in z.entries { _ = try? z.data(of: e) }
+        }
+    }
+
+    /// 정상 zip을 무작위로 망가뜨리고(바이트 바꾸기·자르기) 수천 번 연다. 오류는 괜찮고 크래시는 안 된다.
+    func testFuzzedZipsDoNotCrash() throws {
+        var b = ZipBuilder()
+        for i in 1...4 { b.add(Data("p\(i).jpg".utf8), Data(repeating: UInt8(i), count: 300 * i), deflate: i % 2 == 0) }
+        let base = b.build()
+        let noCD = b.build(centralDirectory: false)
+        var rng = SplitMix64(seed: 0x6A6A_6B76)
+        for round in 0..<3000 {
+            var d = round % 3 == 0 ? noCD : base
+            for _ in 0..<Int.random(in: 1...8, using: &rng) {
+                let i = Int.random(in: 0..<d.count, using: &rng)
+                switch Int.random(in: 0..<3, using: &rng) {
+                case 0: d[d.startIndex + i] = UInt8.random(in: 0...255, using: &rng)
+                case 1: d[d.startIndex + i] = [0x00, 0xFF, 0x08, 0x50][Int.random(in: 0..<4, using: &rng)]
+                default: d = d.prefix(max(1, i))
+                }
+            }
+            guard let z = try? ZipArchive(source: DataByteSource(data: d)) else { continue }
+            for e in z.entries {
+                _ = try? z.data(of: e)
+                _ = try? z.prefix(of: e, count: 4096)
+                _ = try? z.storedSlice(of: e)
+            }
+        }
+    }
+
+    /// 이름만 .cbz인 RAR·7z는 zip 파서가 아니라 libarchive로 가야 한다.
+    func testMislabeledCbzIsSniffed() throws {
+        let rar = try tmp("x.cbz", Data([0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00]) + Data(count: 300))
+        let sevenZ = try tmp("y.cbz", Data([0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C, 0x00, 0x04]) + Data(count: 300))
+        var zb = ZipBuilder(); zb.add(Data("a.jpg".utf8), Data([1]))
+        let zip = try tmp("z.cbz", zb.build())
+        XCTAssertFalse(BookLoader.isZip(rar))
+        XCTAssertFalse(BookLoader.isZip(sevenZ))
+        XCTAssertTrue(BookLoader.isZip(zip))
+        XCTAssertFalse(BookLoader.isZip(try tmp("w.cbr", zb.build())))   // .cbr인 zip은 예전처럼 libarchive(책 ID 유지)
+    }
+
+    /// 허용한 디코더 형식이 앱이 그림으로 여기는 확장자를 모두 덮어야 한다(빠지면 그 형식 쪽이 안 보인다).
+    func testDecoderAllowlistCoversImageExtensions() {
+        for ext in ImageFiles.extensions {
+            guard let t = UTType(filenameExtension: ext) else { XCTFail(ext); continue }
+            XCTAssertTrue(ImageFiles.decoderTypes.contains(t.identifier), "\(ext) → \(t.identifier)")
+        }
+    }
+
+    /// 시작 화면에서 한 권을 지우면 같은 시리즈 전체가 빠져야 한다(이전 권이 그 자리에 올라왔다).
+    func testHideFromRecentHidesWholeSeries() throws {
+        let json = """
+        {"books":{"a":{"fingerprint":"a","title":"1","seriesKey":"s","lastOpened":100},
+                  "b":{"fingerprint":"b","title":"2","seriesKey":"s","lastOpened":200},
+                  "c":{"fingerprint":"c","title":"X","seriesKey":"t","lastOpened":50}}}
+        """
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("library.json")
+        try Data(json.utf8).write(to: file)
+        let store = LibraryStore(fileURL: file)
+        XCTAssertEqual(store.recentForDisplay.map(\.fingerprint), ["b", "c"])
+        store.hideFromRecent("b")
+        XCTAssertEqual(store.recentForDisplay.map(\.fingerprint), ["c"])
+        XCTAssertEqual(store.books["a"]?.bookmarks.count, 0)   // 기록 자체는 남는다
+        XCTAssertNotNil(store.books["a"])
+    }
+
+    /// 쪽 막대 제약이 창 크기를 정하면 안 된다. 0.2.0은 창이 592pt로 줄고 끌어도 안 넓어졌다.
+    func testReaderViewDoesNotLockWindowWidth() {
+        let vc = ReaderViewController(controller: ReaderController())
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 800),
+                         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        w.contentViewController = vc
+        w.setContentSize(NSSize(width: 1100, height: 800))
+        w.layoutIfNeeded()
+        XCTAssertEqual(w.contentLayoutRect.width, 1100, accuracy: 1)
+        w.setFrame(NSRect(x: 0, y: 0, width: 1600, height: 1000), display: false)
+        w.layoutIfNeeded()
+        XCTAssertGreaterThan(w.contentLayoutRect.width, 1500)
+        w.setContentSize(NSSize(width: 520, height: 400))
+        w.layoutIfNeeded()
+        XCTAssertEqual(w.contentLayoutRect.width, 520, accuracy: 1)
+    }
+}
+
+/// 재현 가능한 난수(퍼징 실패를 같은 입력으로 다시 볼 수 있게).
+struct SplitMix64: RandomNumberGenerator {
+    var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

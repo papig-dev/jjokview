@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var openedAtLaunch = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        ImageFiles.restrictDecoders()
         // 보기 메뉴에 앱의 "전체 화면" 항목이 있으므로 시스템이 자동으로 넣는 항목은 끈다(두 개로 보였다).
         UserDefaults.standard.set(false, forKey: "NSFullScreenMenuItemEverywhere")
         buildMenu()
@@ -142,6 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         file.addItem(recent)
         file.addItem(.separator())
         file.addItem(withTitle: String(localized: "Allow Folder Access…"), action: #selector(ReaderWindowController.allowFolderAccess(_:)), keyEquivalent: "")
+        let finder = file.addItem(withTitle: String(localized: "Show in Finder"), action: #selector(ReaderWindowController.showInFinder(_:)), keyEquivalent: "r")
+        finder.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(.separator())
         file.addItem(withTitle: String(localized: "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         addTop(file, to: main)
@@ -177,6 +180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         view.addItem(enc)
         view.addItem(.separator())
         view.addItem(item(.toggleSidebar))
+        // 제목(툴바 가리기/보기)은 AppKit이 상태에 맞춰 바꾸고 번역한다.
+        let tb = view.addItem(withTitle: String(localized: "Hide Toolbar"), action: #selector(NSWindow.toggleToolbarShown(_:)), keyEquivalent: "t")
+        tb.keyEquivalentModifierMask = [.command, .option]
         view.addItem(item(.toggleFullScreen))
         addTop(view, to: main)
 
@@ -222,10 +228,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// 최근 항목: 보안 범위 북마크로 다시 연다(샌드박스).
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let recent = LibraryStore.shared.recent.prefix(15)
+        let recent = LibraryStore.shared.recent.filter { !$0.hiddenFromRecent }.prefix(15)
         if recent.isEmpty {
             menu.addItem(withTitle: String(localized: "No Recent Books"), action: nil, keyEquivalent: "")
             return
+        }
+        defer {
+            menu.addItem(.separator())
+            let clear = NSMenuItem(title: String(localized: "Clear Menu"), action: #selector(clearRecent(_:)), keyEquivalent: "")
+            clear.target = self
+            menu.addItem(clear)
         }
         for r in recent {
             // 같은 이름의 권을 구분하도록 시리즈 이름을 괄호로 붙인다: "시리즈01 (시리즈)"
@@ -237,9 +249,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @objc private func clearRecent(_ sender: NSMenuItem) { LibraryStore.shared.hideAllFromRecent() }
+
     @objc private func openRecentItem(_ sender: NSMenuItem) {
         guard let fp = sender.representedObject as? String, let r = LibraryStore.shared.books[fp] else { return }
-        let target = ReaderWindowController.all.first { !$0.controller.hasBook } ?? newWindow()
+        let target = ReaderWindowController.all.first { !$0.controller.hasBook && !$0.controller.loading } ?? newWindow()
         target.showWindow(nil)
         target.reader.openRecord(r)
     }

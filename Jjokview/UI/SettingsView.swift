@@ -29,6 +29,7 @@ struct GeneralSettings: View {
     @AppStorage(ClickMode.key) private var clickMode = ClickMode.sides.rawValue
     @AppStorage(AppPreferences.splitSpreadsKey) private var splitSpreads = true
     @AppStorage(UpdateChecker.autoKey) private var autoUpdate = true
+    @AppStorage(ReaderBackground.key) private var background = ReaderBackground.black.rawValue
 
     var body: some View {
         Form {
@@ -51,6 +52,15 @@ struct GeneralSettings: View {
             } footer: {
                 Text("Each series remembers its own layout and direction. These defaults apply to series you open for the first time.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Display") {
+                Picker("Background", selection: $background) {
+                    Text("Black").tag(ReaderBackground.black.rawValue)
+                    Text("Dark Gray").tag(ReaderBackground.gray.rawValue)
+                    Text("White").tag(ReaderBackground.white.rawValue)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: background) { _, _ in NotificationCenter.default.post(name: AppPreferences.didChange, object: nil) }
             }
             Section("Single Page") {
                 Toggle("In single-page view, split two-page scans into single pages (S)", isOn: $splitSpreads)

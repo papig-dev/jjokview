@@ -21,6 +21,11 @@ final class ReaderController: ObservableObject {
     var isKeyRepeat = false
     /// 세로 스크롤에서 현재 쪽과 쪽 안의 위치.
     private(set) var verticalAnchor: (page: Int, offset: Double) = (0, 0)
+    /// 세로 스크롤이 문서 맨 아래에 닿았는지. 마지막 조각이 창보다 짧으면 맨 위 쪽은 끝에서 두 번째라 쪽 번호만으로는 끝을 모른다.
+    private(set) var verticalAtEnd = false
+    /// 저장된 반쪽 위치(두 쪽 스캔의 뒤 반쪽). 쪽 크기를 알기 전에는 그 쪽이 나뉘지 않아 반쪽 정보가 사라지므로,
+    /// 크기를 알고 실제로 그 반쪽이 생길 때까지(또는 사용자가 움직일 때까지) 붙잡아 둔다.
+    private var pendingAnchor: PageAnchor?
 
     let pipeline = ImagePipeline()
     let cache = ArchiveCache()
@@ -100,7 +105,9 @@ final class ReaderController: ObservableObject {
 
     var pageLabel: String {
         guard let book else { return "" }
-        if settings.layout == .vertical { return "\(verticalAnchor.page + 1) / \(book.pages.count)" }
+        if settings.layout == .vertical {
+            return "\(verticalAtEnd ? book.pages.count : verticalAnchor.page + 1) / \(book.pages.count)"
+        }
         let pages = currentView.map { $0.page + 1 }
         let shown = Array(Set(pages)).sorted().map(String.init).joined(separator: "–")
         return "\(shown) / \(book.pages.count)"
@@ -126,23 +133,33 @@ final class ReaderController: ObservableObject {
                 let volume = shelf.current
                 let book = try BookLoader.load(volume, cache: cache, encoding: Self.savedEncoding(for: volume, recent: recent))
                 DispatchQueue.main.async {
-                    guard request == self.requestID else { return }
+                    // 늦게 온 결과는 버리되, 이 요청이 시작한 보안 범위 접근은 끝낸다(안 하면 커널 자원이 샌다).
+                    guard request == self.requestID else {
+                        if let accessURL { AccessBroker.shared.end(accessURL) }
+                        return
+                    }
                     self.adoptAccess(accessURL)
                     self.present(book, shelf: shelf, rootURL: url, bookmarkData: bookmarkData, anchor: nil)
                 }
             } catch {
                 DispatchQueue.main.async {
-                    guard request == self.requestID else { return }
                     if let accessURL { AccessBroker.shared.end(accessURL) }
+                    guard request == self.requestID else { return }
                     self.loading = false
-                    self.showError(error)
+                    // 암호 입력·폴더 권한으로 풀 수 있으면 같은 열기를 다시 한다.
+                    self.showError(error) { [weak self] in
+                        if let accessURL { AccessBroker.shared.begin(accessURL) }
+                        self?.open(url, bookmarkData: bookmarkData, accessURL: accessURL, volumePath: volumePath)
+                    }
                 }
             }
         }
     }
 
     private func adoptAccess(_ url: URL?) {
-        guard let url, url != accessedURL else { return }
+        guard let url else { return }
+        // 같은 파일을 다시 열면 접근 횟수가 하나 더 늘었다. 이미 잡고 있으니 새로 늘어난 몫은 바로 돌려준다.
+        guard url != accessedURL else { AccessBroker.shared.end(url); return }
         if let old = accessedURL { AccessBroker.shared.end(old) }
         accessedURL = url
     }
@@ -195,7 +212,9 @@ final class ReaderController: ObservableObject {
                 DispatchQueue.main.async {
                     guard request == self.requestID else { return }
                     self.loading = false
-                    self.showError(error)
+                    // 자동 넘기기가 다음 권을 못 열면 멈춘다. 안 그러면 매 틱마다 다시 열어 오류 창이 쌓인다.
+                    self.setAutoPlay(false)
+                    self.showError(error) { [weak self] in self?.openVolume(volume, anchor: anchor, fromStart: fromStart) }
                 }
             }
         }
@@ -210,12 +229,15 @@ final class ReaderController: ObservableObject {
         loading = false
         shiftOn = false
         pendingVolume = nil
+        verticalAtEnd = false
+        let wasAI = settings.sharpen == .ai
         settings = store.settings(forSeries: book.seriesKey)
         if !store.hasSettings(forSeries: book.seriesKey), settings.layout != .vertical, looksLikeWebtoon(book) {
             // 처음 여는 시리즈인데 세로로 긴 이미지(웹툰 조각)면 세로 스크롤로 연다.
             settings.layout = .vertical
             store.setSettings(settings, forSeries: book.seriesKey)
         }
+        if wasAI, settings.sharpen != .ai { Self.releaseAIIfUnused() }
         let location = bookmarkData ?? AccessBroker.shared.bookmark(for: book.volume.fileURL)
         store.touch(book: book, location: location)
         window?.title = book.title
@@ -227,17 +249,20 @@ final class ReaderController: ObservableObject {
         var resumed = false
         if anchor == nil, rec.finished { start = nil }   // 다 읽은 책은 처음부터
         if anchor == nil, let p = start, p.pageIndex > 0 { resumed = true }
+        pendingAnchor = start.flatMap { $0.half != .full ? $0 : nil }
         relayout(keeping: start)
         // 이전 권의 세로 위치가 새 권으로 새지 않게 항상 새로 정한다.
         if let p = start { verticalAnchor = (p.resolve(in: book).index, p.offset) } else { verticalAnchor = (0, 0) }
         onDisplayChange?()
+        // 손상 안내가 이어보기 안내에 가려지지 않게 함께 보인다(손상 안내가 먼저).
+        var notes: [String] = []
+        if book.recovered { notes.append(String(localized: "This archive was damaged. Recovered pages are shown.")) }
         if resumed {
-            showToast(String(localized: "Resuming from page \(currentPage + 1) · ⌘↑ to start over"))
+            notes.append(String(localized: "Resuming from page \(currentPage + 1) · ⌘↑ to start over"))
         } else if shelf.needsFolderAccess != nil, shelf.volumes.count == 1 {
-            showToast(String(localized: "To use [ and ] for other volumes in this folder, press ] to allow folder access"))
-        } else if book.recovered {
-            showToast(String(localized: "This archive was damaged. Recovered pages are shown."))
+            notes.append(String(localized: "To use [ and ] for other volumes in this folder, press ] to allow folder access"))
         }
+        if !notes.isEmpty { showToast(notes.joined(separator: "\n"), seconds: notes.count > 1 ? 4.5 : 2.5) }
         measureSizes(book)
     }
 
@@ -292,6 +317,7 @@ final class ReaderController: ObservableObject {
             let (index, _) = anchor.resolve(in: book)
             let part = PagePart(page: index, half: anchor.half)
             viewIndex = layout.parts.contains(part) ? layout.viewIndex(containing: part) : layout.viewIndex(containingPage: index)
+            if layout.parts.contains(part) { pendingAnchor = nil }
         } else {
             viewIndex = 0
         }
@@ -300,6 +326,7 @@ final class ReaderController: ObservableObject {
 
     func currentAnchor() -> PageAnchor? {
         guard let book else { return nil }
+        if let pendingAnchor, settings.layout != .vertical { return pendingAnchor }
         if settings.layout == .vertical {
             let p = min(verticalAnchor.page, book.pages.count - 1)
             return PageAnchor(pageID: book.pages[p].id, pageIndex: p, half: .full, offset: verticalAnchor.offset)
@@ -310,7 +337,7 @@ final class ReaderController: ObservableObject {
 
     func savePosition() {
         guard let book, let anchor = currentAnchor() else { return }
-        let last = settings.layout == .vertical ? anchor.pageIndex >= book.pages.count - 1
+        let last = settings.layout == .vertical ? verticalAtEnd || anchor.pageIndex >= book.pages.count - 1
             : viewIndex >= layout.views.count - 1
         store.update(book.fingerprint) { r in
             r.position = anchor
@@ -324,6 +351,7 @@ final class ReaderController: ObservableObject {
     func go(toView v: Int) {
         guard !layout.views.isEmpty else { return }
         pendingVolume = nil
+        pendingAnchor = nil
         viewIndex = min(max(v, 0), layout.views.count - 1)
         savePosition()
         onDisplayChange?()
@@ -334,6 +362,7 @@ final class ReaderController: ObservableObject {
         let p = min(max(page, 0), book.pages.count - 1)
         if settings.layout == .vertical {
             verticalAnchor = (p, 0)
+            verticalAtEnd = false
             savePosition()
             onDisplayChange?()
         } else {
@@ -435,9 +464,10 @@ final class ReaderController: ObservableObject {
         }
     }
 
-    func updateVertical(page: Int, offset: Double) {
+    func updateVertical(page: Int, offset: Double, atEnd: Bool = false) {
         if page != verticalAnchor.page { pendingVolume = nil }
         verticalAnchor = (page, offset)
+        verticalAtEnd = atEnd
         savePosition()
         objectWillChange.send()
     }
@@ -478,12 +508,15 @@ final class ReaderController: ObservableObject {
             AIUpscaler.shared.prepare()
             showToast(String(localized: "Downloading the AI upscale model… Sharp Text is used until it’s ready."))
         }
-        // AI를 끄면 세션(한 개에 1.5GB 넘음)을 닫는다. 다른 창이 아직 AI를 쓰면 그대로 둔다.
-        if s != .ai, settings.sharpen == .ai,
-           !ReaderWindowController.all.contains(where: { $0.controller !== self && $0.controller.settings.sharpen == .ai }) {
-            AIUpscaler.shared.releaseSessions()
-        }
+        let wasAI = settings.sharpen == .ai
         change { $0.sharpen = s }
+        if wasAI, s != .ai { Self.releaseAIIfUnused() }
+    }
+
+    /// AI 세션(한 개에 1.5GB 넘음)을 어느 창도 AI를 안 쓰면 닫는다. AI 끄기·창 닫기·AI 아닌 시리즈로 바뀔 때.
+    static func releaseAIIfUnused() {
+        guard !ReaderWindowController.all.contains(where: { $0.controller.settings.sharpen == .ai }) else { return }
+        AIUpscaler.shared.releaseSessions()
     }
     func cycleSharpen() {
         let next = settings.sharpen.next
@@ -524,7 +557,7 @@ final class ReaderController: ObservableObject {
                     self.present(reloaded, shelf: shelf, rootURL: nil, bookmarkData: nil, anchor: anchor)
                 case .failure(let error):
                     self.loading = false
-                    self.showError(error)
+                    self.showError(error) { [weak self] in self?.setEncoding(e) }
                 }
             }
         }
@@ -647,15 +680,22 @@ final class ReaderController: ObservableObject {
 
     // MARK: - 알림
 
-    func showToast(_ text: String) {
+    func showToast(_ text: String, seconds: Double = 2.5) {
         toast = text
+        // 토스트가 유일한 안내(권 끝, 북마크, 방향 바뀜)인 경우가 많다. VoiceOver에도 읽어 준다.
+        if let window {
+            NSAccessibility.post(element: window, notification: .announcementRequested,
+                                 userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
         toastWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.toast = nil }
         toastWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    func showError(_ error: Error) {
+    /// - Parameter retry: 암호 입력·폴더 권한(`ArchivePrompt`)으로 풀 수 있는 오류면, 사용자가 응한 뒤 부른다.
+    func showError(_ error: Error, retry: (() -> Void)? = nil) {
+        if let retry, ArchivePrompt.handle(error, window: window, retry: retry) { return }
         let alert = NSAlert()
         alert.messageText = String(localized: "Could not open")
         alert.informativeText = error.localizedDescription

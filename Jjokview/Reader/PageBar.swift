@@ -59,6 +59,7 @@ struct PageBar: View {
                     }
                 }
                 .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
+                .overlay(alignment: .topLeading) { bookmarkTicks(count: count, rtl: rtl) }
                 .help(Text("Drag to jump to a page"))
             }
             .padding(.horizontal, 14).padding(.vertical, 8)
@@ -75,5 +76,23 @@ struct PageBar: View {
         .onAppear { value = Double(controller.currentPage) }
         .onChange(of: controller.currentPage) { _, p in if !model.dragging { value = Double(p) } }
         .onChange(of: controller.book?.fingerprint) { _, _ in value = Double(controller.currentPage) }
+    }
+
+    /// 북마크가 있는 쪽 위치에 작은 눈금. 슬라이더 손잡이 반지름만큼 양끝을 비운다(대략 맞춤).
+    private func bookmarkTicks(count: Int, rtl: Bool) -> some View {
+        GeometryReader { geo in
+            let inset: CGFloat = 10
+            let span = max(geo.size.width - inset * 2, 1)
+            let pages = Set(controller.bookmarks.map(\.anchor.pageIndex)).filter { $0 < count }
+            ForEach(Array(pages), id: \.self) { p in
+                let frac = count > 1 ? CGFloat(p) / CGFloat(count - 1) : 0
+                let x = inset + (rtl ? 1 - frac : frac) * span
+                Capsule().fill(Color.accentColor)
+                    .frame(width: 3, height: 7)
+                    .position(x: x, y: 1)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

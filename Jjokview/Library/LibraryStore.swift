@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// 저장 파일을 읽을 때 필드가 없거나 모르는 값(새 버전에서 추가된 enum 등)이어도 기본값으로 채운다.
@@ -68,6 +69,22 @@ enum AppPreferences {
         set {
             UserDefaults.standard.set(newValue, forKey: splitSpreadsKey)
             NotificationCenter.default.post(name: didChange, object: nil)
+        }
+    }
+}
+
+/// 읽기 화면 배경색(앱 전체). 쪽 바깥 여백의 색이다.
+enum ReaderBackground: String, CaseIterable {
+    case black, gray, white
+    static let key = "readerBackground"
+    static var current: ReaderBackground {
+        ReaderBackground(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .black
+    }
+    var color: NSColor {
+        switch self {
+        case .black: return .black
+        case .gray: return NSColor(white: 0.22, alpha: 1)
+        case .white: return .white
         }
     }
 }
@@ -322,8 +339,20 @@ final class LibraryStore: ObservableObject {
     }
 
     /// 이어보기 목록에서만 숨긴다. 북마크와 읽던 위치는 지우지 않는다.
+    /// 시작 화면은 시리즈마다 한 줄이라, 한 권만 숨기면 같은 시리즈의 이전 권이 그 자리에 올라온다. 시리즈 전체를 숨긴다.
     func hideFromRecent(_ fingerprint: String) {
-        update(fingerprint) { $0.hiddenFromRecent = true }
+        guard let r = books[fingerprint] else { return }
+        let series = r.seriesKey
+        for fp in books.keys where fp == fingerprint || (!series.isEmpty && books[fp]?.seriesKey == series) {
+            books[fp]?.hiddenFromRecent = true
+        }
+        scheduleSave()
+    }
+
+    /// 최근 항목 메뉴의 "메뉴 지우기". 북마크와 읽던 위치는 그대로 둔다.
+    func hideAllFromRecent() {
+        for fp in books.keys { books[fp]?.hiddenFromRecent = true }
+        scheduleSave()
     }
 
     func forget(_ fingerprint: String) {
