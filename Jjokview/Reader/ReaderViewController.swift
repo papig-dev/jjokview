@@ -38,9 +38,8 @@ final class ReaderViewController: NSViewController {
         root.registerForDraggedTypes([.fileURL])
         applyBackground()
         backgroundObserver = NotificationCenter.default.addObserver(forName: AppPreferences.didChange, object: nil, queue: .main) { [weak self] _ in
-            guard let self else { return }
-            self.applyBackground()
-            if self.controller.hasBook { self.refresh() }   // 읽는 중인 칸 색도 새 배경에 맞춘다
+            // 다시 그리기는 ReaderController의 같은 알림이 한다(onDisplayChange). 여기서 또 하면 두 번 그렸다.
+            self?.applyBackground()
         }
         root.onDrop = { [weak self] url in self?.open(url) }
         view = root

@@ -132,6 +132,7 @@ final class ReaderController: ObservableObject {
                 }
                 let volume = shelf.current
                 let book = try BookLoader.load(volume, cache: cache, encoding: Self.savedEncoding(for: volume, recent: recent))
+                self.warmLeadingSizes(book)
                 DispatchQueue.main.async {
                     // 늦게 온 결과는 버리되, 이 요청이 시작한 보안 범위 접근은 끝낸다(안 하면 커널 자원이 샌다).
                     guard request == self.requestID else {
@@ -201,6 +202,7 @@ final class ReaderController: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let book = try BookLoader.load(volume, cache: cache, encoding: Self.savedEncoding(for: volume, recent: recent))
+                self.warmLeadingSizes(book)
                 var s = shelf
                 s.index = s.volumes.firstIndex(of: volume) ?? s.index
                 DispatchQueue.main.async {
@@ -269,9 +271,15 @@ final class ReaderController: ObservableObject {
 
     /// 앞쪽 몇 장의 세로/가로 비율 중앙값으로 웹툰인지 본다. 첫 장은 가로로 긴 제목 띠인 경우가 있어
     /// 한 장만 보면 틀린다.
+    /// 앞 몇 쪽의 크기를 백그라운드(열기 스레드)에서 미리 잰다. 웹툰 판정(`looksLikeWebtoon`)은 메인 스레드라 여기서 잰 값만 본다.
+    /// 메인에서 재면 암호 RAR은 쪽을 풀어야 해서(키 계산 포함) 화면이 멈출 수 있었다.
+    private func warmLeadingSizes(_ book: Book) {
+        for i in 0..<min(6, book.pages.count) { _ = pipeline.pixelSize(book: book, page: i) }
+    }
+
     private func looksLikeWebtoon(_ book: Book) -> Bool {
         let ratios = (0..<min(6, book.pages.count)).compactMap { i -> CGFloat? in
-            guard let s = pipeline.pixelSize(book: book, page: i), s.width > 0 else { return nil }
+            guard let s = pipeline.knownSize(book: book, page: i), s.width > 0 else { return nil }
             return s.height / s.width
         }.sorted()
         guard !ratios.isEmpty else { return false }

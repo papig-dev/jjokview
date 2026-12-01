@@ -28,7 +28,7 @@ final class UnrarReader {
 
         var errorDescription: String? {
             switch self {
-            case .open(let code): return String(localized: "Could not open the archive (\(Self.describe(code))).")
+            case .open(let code): return Self.describe(code)   // 문장 그대로(“압축파일을 열 수 없습니다 (…)”로 감싸면 겹쳤다)
             case .missingVolume: return String(localized: "A part of this split archive is missing or could not be read.")
             case .wrongPassword: return String(localized: "The password is incorrect.")
             case .passwordRequired, .missing: return String(localized: "The page could not be extracted.")
@@ -37,15 +37,15 @@ final class UnrarReader {
 
         static func describe(_ code: Int32) -> String {
             switch code {
-            case JV_RAR_BAD_DATA: return String(localized: "The RAR data is damaged")
-            case JV_RAR_BAD_ARCHIVE: return String(localized: "Not a valid RAR archive")
-            case JV_RAR_UNKNOWN_FORMAT: return String(localized: "Unknown RAR format")
-            case JV_RAR_EOPEN: return String(localized: "The RAR file can’t be opened")
-            case JV_RAR_EREAD: return String(localized: "Error reading the RAR file")
-            case JV_RAR_NO_MEMORY: return String(localized: "Not enough memory for this RAR file")
-            case JV_RAR_LARGE_DICT: return String(localized: "The RAR dictionary is too large")
-            case JV_RAR_TOO_LARGE: return String(localized: "This page is too large")
-            default: return String(localized: "RAR error \(code)")
+            case JV_RAR_BAD_DATA: return String(localized: "The RAR data is damaged.")
+            case JV_RAR_BAD_ARCHIVE: return String(localized: "This isn’t a valid RAR archive.")
+            case JV_RAR_UNKNOWN_FORMAT: return String(localized: "This RAR format isn’t supported.")
+            case JV_RAR_EOPEN: return String(localized: "The RAR file can’t be opened.")
+            case JV_RAR_EREAD: return String(localized: "An error occurred while reading the RAR file.")
+            case JV_RAR_NO_MEMORY: return String(localized: "There isn’t enough memory to open this RAR file.")
+            case JV_RAR_LARGE_DICT: return String(localized: "This RAR file uses compression settings (dictionary size) too large to open.")
+            case JV_RAR_TOO_LARGE: return String(localized: "This page is too large to open.")
+            default: return String(localized: "RAR error \(code).")
             }
         }
     }
@@ -60,6 +60,8 @@ final class UnrarReader {
     private var started = false
     /// 앞으로만 읽는 열린 핸들(일반 RAR, solid의 상한 밖 쪽). 사전이 큰 파일은 읽고 바로 닫는다.
     private var cursors: ForwardCursors<OpaquePointer>!
+    /// 모든 엔트리 중 가장 큰 사전(KB). solid는 건너뛰기도 앞 엔트리를 실제로 풀어서, 앞쪽의 큰 창이 핸들에 남는다.
+    private var maxDictKB: UInt32 = 0
     /// 이보다 큰 사전(KB)은 핸들을 열어 두지 않는다(unrar가 사전 크기만큼 메모리를 잡는다).
     static let keepOpenDictKB: UInt32 = 64 << 10
 
@@ -147,6 +149,7 @@ final class UnrarReader {
                 break   // 손상: 읽힌 데까지만 쓴다
             }
             let flags = e.flags
+            maxDictKB = max(maxDictKB, e.dictKB)
             if flags & UInt32(JV_RAR_ENTRY_SPLITBEFORE) == 0 {
                 if flags & UInt32(JV_RAR_ENTRY_DIRECTORY) == 0, let p = e.name {
                     let bytes = Data(bytes: p, count: e.nameLength)
@@ -168,7 +171,8 @@ final class UnrarReader {
         let images = encrypted.filter { ImageFiles.isImage($0.utf8Name ?? String(decoding: $0.rawName, as: UTF8.self)) }
         let pool = images.isEmpty ? encrypted : images
         if let probe = isSolid ? pool.first : pool.min(by: { $0.size < $1.size }) {
-            do { _ = try Self.readEntry(self.parts, password: password, index: probe.index) }
+            // 열어 둔 핸들로 확인한다(맞으면 그 핸들을 첫 쪽에 그대로 쓴다 — 여는 때 키 계산이 한 번 준다).
+            do { _ = try readWithCursor(probe.index) }
             catch ReaderError.open(let c) where c == JV_RAR_BAD_DATA || c == JV_RAR_BAD_PASSWORD { throw ReaderError.wrongPassword }
         }
     }
@@ -248,35 +252,12 @@ final class UnrarReader {
                     }
                     let data = try Self.extractCurrent(h)
                     next += 1
-                    return (data, e.dictKB <= Self.keepOpenDictKB)
+                    // solid는 앞 엔트리를 풀며 건너뛰어 그 창이 남으므로 전체 최대 사전으로 판단한다.
+                    return (data, (isSolid ? maxDictKB : e.dictKB) <= Self.keepOpenDictKB)
                 }
             }
         } catch is CancellationError {
             throw ReaderError.missing
-        }
-    }
-
-    /// 엔트리 하나를 메모리로 푼다. 호출마다 따로 연다(여러 스레드에서 불러도 된다).
-    private static func readEntry(_ parts: [URL], password: String, index: Int) throws -> Data {
-        var code: Int32 = 0
-        guard let h = open(parts, password: password, extract: true, code: &code) else {
-            throw code == JV_RAR_MISSING_VOLUME ? ReaderError.missingVolume : ReaderError.open(code)
-        }
-        defer { jv_rar_close(h.handle) }
-        var e = jv_rar_entry()
-        var i = 0
-        while true {
-            let r = jv_rar_read_header(h.handle, &e)
-            if r == JV_RAR_END_ARCHIVE { throw ReaderError.missing }
-            guard r == JV_RAR_OK else { throw error(for: r) }
-            let continuation = e.flags & UInt32(JV_RAR_ENTRY_SPLITBEFORE) != 0
-            if continuation || i < index {
-                let s = jv_rar_skip(h.handle)
-                guard s == JV_RAR_OK else { throw error(for: s) }
-                if !continuation { i += 1 }
-                continue
-            }
-            return try extractCurrent(h.handle)
         }
     }
 

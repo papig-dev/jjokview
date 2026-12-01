@@ -518,6 +518,35 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(book.pages.map(\.name), ["01.png", "02.png"])
         XCTAssertNotNil(ImagePipeline.size(of: try book.pages[1].data()))
     }
+
+    /// 열어 둔 핸들 풀: 읽는 중에(다시 열다 실패하는 중이라도) 권을 넘겨 closeAll()이 오면, 읽기가 끝날 때 모든 핸들이 닫혀야 한다.
+    /// 예전엔 열기 실패 경로에서 다른 핸들 하나가 책이 사라질 때까지 열려 있었다(코드 리뷰 재현). closeAll()은 기다리지 않는다.
+    func testForwardCursorsCloseEverythingEvenWhenOpenFailsDuringClose() {
+        struct Fail: Error {}
+        let lock = NSLock()
+        var open = 0, calls = 0
+        let pool = ForwardCursors<Int>(open: {
+            lock.lock(); calls += 1; let c = calls; lock.unlock()
+            if c == 2 { usleep(50_000); throw Fail() }   // 두 번째 열기: 느리다가 실패
+            lock.lock(); open += 1; lock.unlock()
+            return c
+        }, close: { _ in lock.lock(); open -= 1; lock.unlock() })
+        _ = try? pool.read(5) { _, next, t in next = t + 1; return (0, true) }   // 핸들 A, next = 6
+        let done = expectation(description: "read")
+        DispatchQueue.global().async {
+            _ = try? pool.read(1) { _, next, t in next = t + 1; return (0, true) }   // 뒤로 → 다시 열기(실패)
+            done.fulfill()
+        }
+        usleep(10_000)
+        let t0 = Date()
+        pool.closeAll()
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 0.01, "메인 스레드에서 기다리면 안 된다")
+        wait(for: [done], timeout: 5)
+        let deadline = Date().addingTimeInterval(2)   // 닫기는 백그라운드에서 일어날 수 있다
+        while Date() < deadline { lock.lock(); let o = open; lock.unlock(); if o == 0 { break }; usleep(5_000) }
+        lock.lock(); XCTAssertEqual(open, 0); lock.unlock()
+        XCTAssertNil(try? pool.read(7) { _, n, t in n = t + 1; return (0, true) })
+    }
 }
 
 /// 재현 가능한 난수(퍼징 실패를 같은 입력으로 다시 볼 수 있게).

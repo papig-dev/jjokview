@@ -324,4 +324,13 @@ final class UnrarTests: XCTestCase {
         }
         ArchivePasswords.shared.removeAll()
     }
+
+    /// RAR 오류 원인은 문장 그대로. "압축파일을 열 수 없습니다 (RAR 파일을 열 수 없습니다)."처럼 겹치지 않게.
+    func testRARErrorMessagesAreNotWrapped() {
+        for code in [JV_RAR_BAD_DATA, JV_RAR_EOPEN, JV_RAR_TOO_LARGE, Int32(99)] {
+            let text = UnrarReader.ReaderError.open(code).localizedDescription
+            XCTAssertEqual(text, UnrarReader.ReaderError.describe(code))
+            XCTAssertTrue(text.hasSuffix("."), text)
+        }
+    }
 }

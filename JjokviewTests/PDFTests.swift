@@ -201,6 +201,18 @@ final class PDFTests: XCTestCase {
         }
     }
 
+    /// 보정을 켜면 보정 전·후 요청이 같은 쪽을 동시에 그렸다(0.2.1은 한 번). 같은 쪽은 한 번만 그리고, 더 큰 그림이 있으면 그걸 쓴다.
+    func testSamePageIsDrawnOnceWhenRequestedTogether() throws {
+        let book = try BookLoader.load(.archive(makePDF(pages: [], vectorPage: true)), cache: ArchiveCache())
+        guard case .pdf(let src, _) = book.pages[0].ref else { return XCTFail() }
+        DispatchQueue.concurrentPerform(iterations: 6) { _ in _ = try? book.pages[0].renderedImage(maxPixel: 2048) }
+        XCTAssertEqual(src.drawCount, 1)
+        _ = try book.pages[0].renderedImage(maxPixel: 1500)   // 더 작은 요청은 이미 그린 2048을 쓴다
+        XCTAssertEqual(src.drawCount, 1)
+        _ = try book.pages[0].renderedImage(maxPixel: 3000)   // 더 크면 다시 그린다
+        XCTAssertEqual(src.drawCount, 2)
+    }
+
     private func hasRed(_ image: CGImage) -> Bool {
         let w = image.width, h = image.height
         var px = [UInt8](repeating: 0, count: w * h * 4)

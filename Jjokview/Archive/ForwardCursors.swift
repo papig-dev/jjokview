@@ -29,12 +29,19 @@ final class ForwardCursors<Handle> {
         closeHandle = close
     }
 
-    deinit { closeAll() }
+    deinit {
+        for c in cursors { if let h = c.handle { closeHandle(h) } }
+    }
 
     /// - Parameter body: 핸들, 그 핸들의 다음 엔트리 번호(앞으로 옮기며 갱신할 것), 요청한 번호. 반환값 `keep`이 false면
     ///   읽은 뒤 핸들을 닫는다(큰 사전처럼 붙잡아 두면 안 되는 경우).
     func read<T>(_ index: Int, _ body: (Handle, inout Int, Int) throws -> (value: T, keep: Bool)) throws -> T {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
+        // 읽는 동안(또는 열다 실패한 뒤라도) 닫으라는 표시가 왔으면 잠금을 놓기 전에 닫는다. 이 스레드는 백그라운드다.
+        defer {
+            if closed { closeHandles() }
+            lock.unlock()
+        }
         guard !closed else { throw CancellationError() }
         tick += 1
         let usable = cursors.filter { $0.handle != nil && $0.next <= index }.max { $0.next < $1.next }
@@ -46,7 +53,6 @@ final class ForwardCursors<Handle> {
             cursor.handle = try openHandle()
             cursor.next = 0
         }
-        defer { if closed { closeHandles() } }   // 읽는 동안 닫으라는 표시가 왔으면 끝나고 닫는다
         do {
             let (value, keep) = try body(cursor.handle!, &cursor.next, index)
             if !keep, let h = cursor.handle { closeHandle(h); cursor.handle = nil }
@@ -60,12 +66,17 @@ final class ForwardCursors<Handle> {
     }
 
     /// 권을 넘기거나 창을 닫을 때(메인 스레드). 이후 읽기는 CancellationError.
-    /// 다른 스레드가 쪽을 푸는 중이면 기다리지 않는다 — 그 읽기가 끝나며 닫는다.
+    /// 기다리지 않는다: 다른 스레드가 읽는 중이면 그 읽기가 끝나며 닫고, 아니면 핸들을 꺼내 백그라운드에서 닫는다
+    /// (unrar 닫기는 전역 잠금을 기다려서, 다른 창이 파일을 여는 중이면 메인 스레드가 55ms까지 멈췄다).
     func closeAll() {
         closedLock.lock(); closedFlag = true; closedLock.unlock()
         guard lock.try() else { return }
-        closeHandles()
+        let handles = cursors.compactMap(\.handle)
+        for c in cursors { c.handle = nil }
         lock.unlock()
+        guard !handles.isEmpty else { return }
+        let close = closeHandle
+        DispatchQueue.global(qos: .utility).async { handles.forEach(close) }
     }
 
     /// 풀 잠금을 쥔 채로 부른다.

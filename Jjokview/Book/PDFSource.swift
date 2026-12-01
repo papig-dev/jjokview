@@ -35,6 +35,13 @@ final class PDFSource {
     private var spareRenderers: [CGPDFDocument] = []
     private var renderersCreated = 0
     static let maxRenderers = 3
+    /// 최근에 그린 쪽(최대 2장)과 지금 그리는 쪽. 보정을 켜면 보정 전·후 요청이 같은 쪽을 동시에 그려서
+    /// (0.2.1은 한 번) 렌더러 2개를 쓰고 다음 쪽이 밀렸다. 같은 쪽은 한 번만 그리고, 더 크게 그린 게 있으면 그걸 쓴다.
+    private let imageLock = NSCondition()
+    private var recentImages: [(index: Int, target: CGFloat, image: CGImage)] = []
+    private var drawing: [Int: CGFloat] = [:]
+    /// 실제로 그린 횟수(테스트용: 같은 쪽 동시 요청이 한 번만 그리는지).
+    private(set) var drawCount = 0
     /// 그리기용 문서를 열 때 쓸 암호(빈 문자열 = 권한 암호만 있음). 메모리에만 있다.
     private let unlockPassword: String?
     private var plans: [Int: Plan] = [:]
@@ -95,11 +102,40 @@ final class PDFSource {
     /// 화면 표시용: 긴 변 `longSide`(1000–3200)로 그린 이미지. JPEG으로 압축했다 다시 푸는 왕복이 없다.
     /// 여러 스레드에서 동시에 불러도 된다(문서를 따로 연다).
     func renderImage(_ index: Int, longSide: CGFloat) throws -> CGImage {
+        let target = min(max(longSide, 1000), Self.renderLongSide)
+        imageLock.lock()
+        while true {
+            if let hit = recentImages.first(where: { $0.index == index && $0.target >= target }) {
+                imageLock.unlock()
+                return hit.image   // 더 크면 파이프라인(`fit`)이 줄인다
+            }
+            if let t = drawing[index], t >= target { imageLock.wait(); continue }   // 같은(더 큰) 크기로 그리는 중
+            break
+        }
+        drawing[index] = max(drawing[index] ?? 0, target)
+        imageLock.unlock()
+        var result: CGImage?
+        defer {
+            imageLock.lock()
+            if drawing[index] == target { drawing[index] = nil }
+            if let result {
+                recentImages.removeAll { $0.index == index && $0.target <= target }
+                recentImages.append((index, target, result))
+                if recentImages.count > 2 { recentImages.removeFirst() }
+            }
+            imageLock.broadcast()
+            imageLock.unlock()
+        }
+        result = try draw(index, target: target)
+        return result!
+    }
+
+    private func draw(_ index: Int, target: CGFloat) throws -> CGImage {
+        imageLock.lock(); drawCount += 1; imageLock.unlock()
         let doc = try borrowRenderer()
         defer { returnRenderer(doc) }
         guard let page = doc.page(at: index + 1) else { throw PDFError.page(index + 1) }
         let full = Self.renderSize(page)
-        let target = min(max(longSide, 1000), Self.renderLongSide)
         let k = min(target / max(full.width, full.height), 1)
         let size = CGSize(width: max((full.width * k).rounded(), 1), height: max((full.height * k).rounded(), 1))
         return try Self.draw(page, size: size, index: index)

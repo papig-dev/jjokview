@@ -141,6 +141,9 @@ final class StripScrollView: NSScrollView {
                 return l
             }()
             layer.frame = f
+            if layer.contents == nil, !PageErrorBadge.isShown(on: layer) {
+                layer.backgroundColor = ReaderBackground.current.placeholder   // 배경을 바꾸면 읽는 중인 칸도 바로
+            }
             if layer.contents == nil {
                 let maxPixel = Int(max(f.width, f.height) * backing * max(magnification, 1))
                 let key = ImagePipeline.Key(book: book.cacheKey, page: i, maxPixel: ImagePipeline.bucket(maxPixel), sharpen: c.settings.sharpen)
