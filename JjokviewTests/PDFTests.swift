@@ -168,6 +168,39 @@ final class PDFTests: XCTestCase {
         }
     }
 
+    /// 그려야 하는 쪽은 화면 크기로 바로 그린다(1000–3200px). 여러 스레드에서 동시에 그려도 되고(문서를 따로 연다),
+    /// 암호 PDF는 그리기용 문서도 같은 암호로 연다.
+    func testRenderedImagesAtRequestedSizeConcurrentlyAndEncrypted() throws {
+        ArchivePasswords.shared.removeAll()
+        defer { ArchivePasswords.shared.removeAll() }
+        for password in [nil, "manga123"] as [String?] {
+            let url = makePDF(pages: [], vectorPage: true, password: password)
+            let cache = ArchiveCache()
+            if let password {
+                XCTAssertThrowsError(try BookLoader.load(.archive(url), cache: cache)) { e in
+                    guard case ArchivePasswordError.required(_, let key) = e else { return XCTFail("\(e)") }
+                    ArchivePasswords.shared.setEntered(password, for: key)
+                }
+            }
+            let book = try BookLoader.load(.archive(url), cache: cache)
+            let small = try XCTUnwrap(try book.pages[0].renderedImage(maxPixel: 256))
+            XCTAssertEqual(max(small.width, small.height), 1000, "작게 그려도 빠르지 않아(내장 이미지 해독이 대부분) 1000px 아래로는 안 내린다")
+            let screen = try XCTUnwrap(try book.pages[0].renderedImage(maxPixel: 2048))
+            XCTAssertEqual(max(screen.width, screen.height), 2048)
+            XCTAssertTrue(hasRed(screen))
+            let group = DispatchGroup()
+            let lock = NSLock()
+            var ok = 0
+            for _ in 0..<8 {
+                DispatchQueue.global().async(group: group) {
+                    if let img = try? book.pages[0].renderedImage(maxPixel: 1500), self.hasRed(img) { lock.lock(); ok += 1; lock.unlock() }
+                }
+            }
+            group.wait()
+            XCTAssertEqual(ok, 8)
+        }
+    }
+
     private func hasRed(_ image: CGImage) -> Bool {
         let w = image.width, h = image.height
         var px = [UInt8](repeating: 0, count: w * h * 4)

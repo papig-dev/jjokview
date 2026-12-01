@@ -58,6 +58,8 @@ typedef struct {
     int nameIsRaw;
     uint64_t size;
     unsigned flags;
+    /// Dictionary (window) size in KB. unrar allocates this much while extracting the entry.
+    unsigned dictKB;
 } jv_rar_entry;
 
 /// Opens `volumes[0]`. Only the files in `volumes` may be read as further volumes (others are refused as missing),

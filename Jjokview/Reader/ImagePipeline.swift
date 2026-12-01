@@ -190,24 +190,35 @@ final class ImagePipeline {
             var image: CGImage?
             // AI를 끈 뒤에 남은 AI 요청은 건너뛴다(세션을 다시 만들어 메모리를 붙잡지 않게, 대체 결과가 AI 키로 캐시되지 않게).
             let staleAI = { sharpen == .ai && aiGeneration != AIUpscaler.shared.generation }
-            var data: Data?
             if !staleAI() {
-                do { data = try book.pages[page].data() } catch { self.recordFailure(book, page, error.localizedDescription) }
-            }
-            if !staleAI(), let data {
+                // 보정할 때는 보정 전 이미지가 캐시에 있으면 그걸 쓴다(쪽을 다시 풀지 않는다).
                 let plain = Key(book: key.book, page: key.page, maxPixel: key.maxPixel, sharpen: .off)
-                image = (sharpen != .off ? self.cached(plain) : nil) ?? Self.decode(data, maxPixel: key.maxPixel)
-                if image == nil {
-                    self.recordFailure(book, page, String(localized: "This image format isn’t supported, or the image is damaged."))
-                } else {
-                    self.sizeLock.lock(); self.failures[book.cacheKey]?[page] = nil; self.sizeLock.unlock()
-                }
-                if let img = image {
-                    if self.knownSize(book: book, page: page) == nil, let s = Self.size(of: data) {
-                        self.sizeLock.lock(); self.sizes[book.cacheKey, default: [:]][page] = s; self.sizeLock.unlock()
-                        let key = book.cacheKey
-                        DispatchQueue.main.async { self.onSizeLearned?(key) }
+                var base = sharpen != .off ? self.cached(plain) : nil
+                if base == nil {
+                    let p = book.pages[page]
+                    do {
+                        if let rendered = try p.renderedImage(maxPixel: key.maxPixel) {
+                            base = Self.fit(rendered, maxPixel: key.maxPixel)   // PDF: 그린 이미지를 바로(JPEG 왕복 없음)
+                        } else {
+                            let data = try p.data()
+                            base = Self.decode(data, maxPixel: key.maxPixel)
+                            if base != nil, self.knownSize(book: book, page: page) == nil, let s = p.intrinsicSize ?? Self.size(of: data) {
+                                self.sizeLock.lock(); self.sizes[book.cacheKey, default: [:]][page] = s; self.sizeLock.unlock()
+                                let key = book.cacheKey
+                                DispatchQueue.main.async { self.onSizeLearned?(key) }
+                            }
+                        }
+                        if base == nil {
+                            self.recordFailure(book, page, String(localized: "This image format isn’t supported, or the image is damaged."))
+                        } else {
+                            self.sizeLock.lock(); self.failures[book.cacheKey]?[page] = nil; self.sizeLock.unlock()
+                        }
+                    } catch {
+                        self.recordFailure(book, page, error.localizedDescription)
                     }
+                }
+                if let img = base {
+                    image = img
                     if sharpen != .off {
                         #if DEBUG
                         let t0 = Date()
@@ -249,6 +260,20 @@ final class ImagePipeline {
     #endif
 
     static func bucket(_ px: Int) -> Int { max(256, ((px + 255) / 256) * 256) }
+
+    /// 긴 변이 `maxPixel`보다 1.5배 넘게 크면 줄인다(썸네일이 큰 렌더를 그대로 캐시에 들고 있지 않게).
+    static func fit(_ image: CGImage, maxPixel: Int) -> CGImage {
+        let long = max(image.width, image.height)
+        guard maxPixel > 0, Double(long) > Double(maxPixel) * 1.5 else { return image }
+        let k = Double(maxPixel) / Double(long)
+        let w = max(Int(Double(image.width) * k), 1), h = max(Int(Double(image.height) * k), 1)
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return image }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? image
+    }
 
     static func decode(_ data: Data, maxPixel: Int) -> CGImage? {
         guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }

@@ -6,8 +6,8 @@ import Foundation
 /// 그래서 목록은 헤더만 훑어 즉시 만들고, 페이지 데이터는 백그라운드 스레드 하나가 물리 순서대로
 /// 한 번 풀어 디스크 캐시에 쌓는다. 페이지 요청은 해당 파일이 생길 때까지 기다린다.
 /// 분할 압축은 조각 파일 목록(`parts`)을 libarchive에 그대로 넘긴다.
-/// 암호 ZIP(`passphrase`)은 풀린 내용을 디스크에 남기지 않도록 쪽마다 아카이브를 새로 열어 그 엔트리만 푼다
-/// (ZIP은 임의 접근이라 앞 엔트리는 건너뛰기만 한다).
+/// 암호 ZIP(`passphrase`)은 풀린 내용을 디스크에 남기지 않도록 메모리로만 푼다. 열어 둔 핸들(`ForwardCursors`)로
+/// 앞으로 이어 읽고(쪽마다 새로 열면 쪽당 13ms, 200쪽 남짓 크기 재기 2.6초였다), 최근 쪽 몇 개는 메모리에 둔다.
 final class LibArchiveReader {
     struct Entry {
         var index: Int          // 아카이브 안의 물리 순서
@@ -41,6 +41,12 @@ final class LibArchiveReader {
     private let cacheDir: URL
     private let state = State()
     private var started = false
+    /// 암호 ZIP: 앞으로만 읽는 열린 핸들과 최근에 푼 쪽(메모리, `recentBudget`까지).
+    private var cursors: ForwardCursors<OpaquePointer>?
+    private let recentLock = NSLock()
+    private var recent: [(Int, Data)] = []
+    private var recentBytes = 0
+    static let recentBudget = 64 << 20
 
     /// 해제 스레드와 공유하는 상태. 스레드가 reader 자체를 붙잡지 않아서, 권을 넘기면
     /// reader가 사라지며 cancel()이 불리고 스레드가 멈춘다.
@@ -60,6 +66,10 @@ final class LibArchiveReader {
         self.parts = parts ?? [url]
         self.passphrase = passphrase
         cacheDir = Self.cacheRoot.appendingPathComponent(cacheKey, isDirectory: true)
+        if let passphrase {
+            let volumes = self.parts
+            cursors = ForwardCursors(open: { try Self.open(volumes, passphrase: passphrase) }, close: { archive_read_free($0) })
+        }
         do {
             entries = try Self.list(self.parts)
         } catch ReaderError.open(let message) where message.lowercased().contains("encrypt") {
@@ -87,6 +97,8 @@ final class LibArchiveReader {
 
     /// 해제를 멈춘다. 기다리던 쪽 요청은 오류로 끝난다.
     func cancel() {
+        cursors?.closeAll()
+        recentLock.lock(); recent = []; recentBytes = 0; recentLock.unlock()
         state.condition.lock(); state.cancelled = true; state.condition.broadcast(); state.condition.unlock()
     }
 
@@ -229,7 +241,20 @@ final class LibArchiveReader {
 
     /// 해당 엔트리가 풀릴 때까지 기다린다. 메인 스레드에서 부르면 안 된다.
     func data(at index: Int) throws -> Data {
-        if randomAccess { return try Self.readEntry(parts, passphrase: passphrase, index: index) }
+        if randomAccess {
+            recentLock.lock()
+            let hit = recent.first { $0.0 == index }?.1
+            recentLock.unlock()
+            if let hit { return hit }
+            let data = try readWithCursor(index, limit: Int(ZipArchive.maxEntryBytes))
+            recentLock.lock()
+            if data.count <= Self.recentBudget {
+                recent.append((index, data)); recentBytes += data.count
+                while recentBytes > Self.recentBudget, !recent.isEmpty { recentBytes -= recent.removeFirst().1.count }
+            }
+            recentLock.unlock()
+            return data
+        }
         state.condition.lock()
         while !state.extracted.contains(index) && !state.finished && !state.cancelled {
             state.condition.wait()
@@ -241,7 +266,53 @@ final class LibArchiveReader {
         throw err ?? ReaderError.missing
     }
 
-    /// 엔트리 하나만 푼다(암호 ZIP용). 앞 엔트리는 건너뛴다. 호출마다 따로 열어서 여러 스레드에서 불러도 된다.
+    /// 크기 재기용 앞부분. 암호 ZIP은 앞 64KB만 풀고(쪽 전체를 풀지 않는다), 나머지는 디스크 캐시에 풀린 쪽만.
+    func headerData(at index: Int) -> Data? {
+        if randomAccess {
+            recentLock.lock()
+            let hit = recent.first { $0.0 == index }?.1
+            recentLock.unlock()
+            if let hit { return hit.prefix(65_536) }
+            return try? readWithCursor(index, limit: 65_536)
+        }
+        return isReady(index) ? try? data(at: index) : nil
+    }
+
+    /// 열어 둔 핸들로 엔트리 하나를 앞에서부터 `limit`바이트까지 푼다(덜 읽고 넘어가도 다음 헤더에서 libarchive가 건너뛴다).
+    private func readWithCursor(_ index: Int, limit: Int) throws -> Data {
+        guard let cursors else { throw ReaderError.missing }
+        do {
+            return try cursors.read(index) { a, next, target in
+                var entry: OpaquePointer?
+                while true {
+                    let r = archive_read_next_header(a, &entry)
+                    if r == ARCHIVE_EOF { throw ReaderError.missing }
+                    guard r == ARCHIVE_OK || r == ARCHIVE_WARN else { throw ReaderError.open(Self.errorString(a)) }
+                    if next < target { archive_read_data_skip(a); next += 1; continue }
+                    next += 1
+                    return (try Self.readCurrent(a, limit: limit), true)
+                }
+            }
+        } catch is CancellationError {
+            throw ReaderError.missing
+        }
+    }
+
+    private static func readCurrent(_ a: OpaquePointer, limit: Int) throws -> Data {
+        let bufSize = min(1 << 20, max(limit, 1))
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: bufSize, alignment: 16)
+        defer { buffer.deallocate() }
+        var data = Data()
+        while data.count < limit {
+            let n = archive_read_data(a, buffer, min(bufSize, limit - data.count))
+            if n < 0 { throw ReaderError.open(errorString(a)) }
+            if n == 0 { break }
+            data.append(buffer.assumingMemoryBound(to: UInt8.self), count: n)
+        }
+        return data
+    }
+
+    /// 엔트리 하나만 푼다(암호 확인용). 앞 엔트리는 건너뛴다. 호출마다 따로 열어서 여러 스레드에서 불러도 된다.
     private static func readEntry(_ parts: [URL], passphrase: String?, index: Int) throws -> Data {
         let a = try open(parts, passphrase: passphrase)
         defer { archive_read_free(a) }

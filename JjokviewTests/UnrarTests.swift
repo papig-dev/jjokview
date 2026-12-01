@@ -259,4 +259,44 @@ final class UnrarTests: XCTestCase {
         XCTAssertEqual(book.pages.count, 2)
         for p in book.pages { XCTAssertNotNil(ImagePipeline.size(of: try p.data())) }
     }
+
+    // MARK: 속도 개선(열어 둔 핸들로 이어 읽기, 2026-12-01)
+
+    /// 암호 RAR·ZIP은 열어 둔 핸들로 앞으로 이어 읽고, 뒤로 가면 다시 연다. 어떤 순서로 읽어도 그 쪽이 나와야 한다.
+    /// 픽스처: 12쪽, n번째 쪽은 가로 10+n px(크기로 어느 쪽인지 안다). 암호 "jjok-pw".
+    func testEncryptedRandomOrderReadsReturnTheRightPage() throws {
+        for name in ["order_enc.rar", "order_enc.zip"] {
+            ArchivePasswords.shared.removeAll()
+            let url = try copy([name])[0]
+            let cache = ArchiveCache()
+            var key = ""
+            XCTAssertThrowsError(try BookLoader.load(.archive(url), cache: cache)) {
+                guard case ArchivePasswordError.required(_, let k) = $0 else { return XCTFail("\(name): \($0)") }
+                key = k
+            }
+            ArchivePasswords.shared.setEntered(password, for: key)
+            let book = try BookLoader.load(.archive(url), cache: cache)
+            XCTAssertEqual(book.pages.count, 12, name)
+            func width(_ i: Int) throws -> CGFloat? { ImagePipeline.size(of: try book.pages[i].data())?.width }
+            func headerWidth(_ i: Int) -> CGFloat? { book.pages[i].headerData().flatMap(ImagePipeline.size(of:))?.width }
+            // 앞으로, 뒤로, 같은 쪽 두 번, 건너뛰기, 크기 재기(앞부분)와 섞어서.
+            for i in [7, 2, 9, 0, 11, 5, 5, 3, 10, 1] {
+                XCTAssertEqual(try width(i), CGFloat(10 + i), "\(name) p\(i)")
+                let h = (i * 5) % 12
+                XCTAssertEqual(headerWidth(h), CGFloat(10 + h), "\(name) header p\(h)")
+            }
+            // 여러 스레드에서 동시에.
+            let group = DispatchGroup()
+            let lock = NSLock()
+            var wrong: [Int] = []
+            for i in (0..<12).reversed() + Array(0..<12) {
+                DispatchQueue.global().async(group: group) {
+                    let w = try? width(i)
+                    if w != CGFloat(10 + i) { lock.lock(); wrong.append(i); lock.unlock() }
+                }
+            }
+            group.wait()
+            XCTAssertEqual(wrong, [], name)
+        }
+    }
 }

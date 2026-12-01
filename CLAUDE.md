@@ -68,6 +68,13 @@
   비율 2% 안)는 그 JPEG 바이트를 그대로, 나머지는 CoreGraphics로 긴 변 3200px(24MP 상한) 렌더 → JPEG 0.92, 최근 6장 캐시.
   쪽 크기는 풀지 않고 `Page.intrinsicSize`. 암호 PDF는 암호 ZIP과 같은 입력 창(CG 암호는 ASCII만). JS 엔진 없음.
   **디코더 허용 목록에서 jpeg-2000을 빼면 안 된다**: CoreGraphics가 PDF를 그릴 때도 이 목록을 따라 JPX 쪽이 빈 쪽이 된다(archive.org PDF 실측).
+- 속도(2026-12-01 실측, 200쪽 남짓 약 120MB 권): 암호 RAR·ZIP은 쪽마다 새로 열면 암호 키를 다시 계산해 쪽당 7–40ms, 쪽 크기 재기 1.3–8.6초였다.
+  `Archive/ForwardCursors.swift` = 열어 둔 핸들 2개로 앞으로만 이어 읽기(뒤로 가면 다시 열기) → 크기 재기 0.07–0.6초, 이어 읽기 쪽당 ~0.5ms(RAR).
+  암호 ZIP 크기 재기는 앞 64KB만. 사전 64MB 넘는 RAR는 핸들을 열어 두지 않는다. `closeAll()`은 메인 스레드라 기다리지 않는다(읽던 스레드가 닫음).
+  암호 ZIP 쪽당 ~11ms는 libarchive ZipCrypto 복호화 자체(열기 비용 아님).
+- PDF 그리기: 시간 대부분이 PDF 안 JBIG2·JPX 해독이라 작게 그려도 안 빨라진다(300px가 1200px보다 느림). 그래서 그리기용 문서를 최대 3개
+  따로 열어 동시에 그리고(`renderPool`), 화면 크기(1000–3200px)로 그려 JPEG 왕복 없이 바로 쓴다(`Page.renderedImage`).
+  쪽 표시 183–357 → 57–221ms, 썸네일 전체 5–12초 → 0.5–2.3초. `data()`(⌘C 등)는 3200px JPEG 그대로.
 - 디코더 허용 목록(`ImageFiles.restrictDecoders`, macOS 14.2+)은 프로세스에서 한 번만 정할 수 있다(두 번째 -50). 이름만 .jpg인 PDF·TGA 차단.
 - 툴바: 읽기 화면은 safe area(툴바 아래)에 둔다(`.fullSizeContentView`라 밑에 깔면 화면 맞춤이 쪽 위를 가렸다). 전체 화면은 툴바·메뉴 자동 숨김.
 - **오토레이아웃 우선순위 500 초과 제약은 창 크기를 정한다**(창 끌기는 510). 0.2.0 쪽 막대 폭 제약(750)이 창을 592pt에 묶었다 → 250.

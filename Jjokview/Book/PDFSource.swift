@@ -27,8 +27,16 @@ final class PDFSource {
     let url: URL
     let pageCount: Int
     private let document: CGPDFDocument
-    /// CGPDFDocument를 여러 스레드에서 동시에 그리지 않는다(디코딩 큐가 3개).
+    /// 쪽 분석(`plans`)과 원본 JPEG 꺼내기는 `document` 하나로, 잠금 안에서.
     private let lock = NSLock()
+    /// 그리기용 문서들(최대 `maxRenderers`개). 한 CGPDFDocument를 여러 스레드에서 동시에 그리지 않으려고 따로 연다.
+    /// 쪽 하나 그리는 데 PDF 안의 JBIG2·JPX를 푸느라 100–270ms가 걸려서, 하나로 줄 세우면 다음 쪽·썸네일이 밀렸다.
+    private let renderPool = NSCondition()
+    private var spareRenderers: [CGPDFDocument] = []
+    private var renderersCreated = 0
+    static let maxRenderers = 3
+    /// 그리기용 문서를 열 때 쓸 암호(빈 문자열 = 권한 암호만 있음). 메모리에만 있다.
+    private let unlockPassword: String?
     private var plans: [Int: Plan] = [:]
     /// 렌더링한 쪽은 비싸다. 최근 몇 장은 들고 있는다(같은 쪽을 크기만 달리 다시 요청할 때).
     private var rendered: [(Int, Data)] = []
@@ -48,9 +56,10 @@ final class PDFSource {
     /// - Parameter key: 암호를 기억할 키(책 지문). 암호가 필요하면 `ArchivePasswordError`를 던진다.
     init(url: URL, key: String) throws {
         guard let doc = CGPDFDocument(url as CFURL) else { throw PDFError.unreadable }
+        var used: String?
         if doc.isEncrypted && !doc.isUnlocked {
             // 열람 암호 없이 권한(인쇄·복사 금지)만 걸린 PDF는 빈 암호로 풀린다.
-            if !doc.unlockWithPassword("") {
+            if doc.unlockWithPassword("") { used = "" } else {
                 let name = url.lastPathComponent
                 let (entered, others) = ArchivePasswords.shared.candidates(for: key)
                 if let entered {
@@ -59,8 +68,10 @@ final class PDFSource {
                         throw ArchivePasswordError.incorrect(file: name, key: key)
                     }
                     ArchivePasswords.shared.confirm(entered, for: key)
+                    used = entered
                 } else if let ok = others.first(where: { doc.unlockWithPassword($0) }) {
                     ArchivePasswords.shared.confirm(ok, for: key)
+                    used = ok
                 } else {
                     throw ArchivePasswordError.required(file: name, key: key)
                 }
@@ -70,6 +81,48 @@ final class PDFSource {
         self.url = url
         self.document = doc
         self.pageCount = doc.numberOfPages
+        self.unlockPassword = used
+    }
+
+    /// 그려야 하는 쪽인지(원본 JPEG을 그대로 꺼낼 수 없는 쪽).
+    func needsRender(_ index: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if case .render = plan(index) { return true }
+        return false
+    }
+
+    /// 화면 표시용: 긴 변 `longSide`(1000–3200)로 그린 이미지. JPEG으로 압축했다 다시 푸는 왕복이 없다.
+    /// 여러 스레드에서 동시에 불러도 된다(문서를 따로 연다).
+    func renderImage(_ index: Int, longSide: CGFloat) throws -> CGImage {
+        let doc = try borrowRenderer()
+        defer { returnRenderer(doc) }
+        guard let page = doc.page(at: index + 1) else { throw PDFError.page(index + 1) }
+        let full = Self.renderSize(page)
+        let target = min(max(longSide, 1000), Self.renderLongSide)
+        let k = min(target / max(full.width, full.height), 1)
+        let size = CGSize(width: max((full.width * k).rounded(), 1), height: max((full.height * k).rounded(), 1))
+        return try Self.draw(page, size: size, index: index)
+    }
+
+    private func borrowRenderer() throws -> CGPDFDocument {
+        renderPool.lock(); defer { renderPool.unlock() }
+        while true {
+            if let d = spareRenderers.popLast() { return d }
+            if renderersCreated < Self.maxRenderers {
+                renderersCreated += 1
+                guard let d = CGPDFDocument(url as CFURL) else { renderersCreated -= 1; throw PDFError.unreadable }
+                if d.isEncrypted && !d.isUnlocked, !d.unlockWithPassword(unlockPassword ?? "") {
+                    renderersCreated -= 1
+                    throw PDFError.unreadable
+                }
+                return d
+            }
+            renderPool.wait()
+        }
+    }
+
+    private func returnRenderer(_ d: CGPDFDocument) {
+        renderPool.lock(); spareRenderers.append(d); renderPool.signal(); renderPool.unlock()
     }
 
     /// 쪽의 픽셀 크기(가로·세로). 꺼낼 JPEG이면 그 크기, 아니면 렌더링할 크기. 이미지를 풀지 않는다.
@@ -78,17 +131,21 @@ final class PDFSource {
         return plan(index)?.size
     }
 
+    /// 쪽 데이터(JPEG). 스캔 쪽은 원본 바이트, 나머지는 최대 크기로 그려 압축(⌘C 복사 등). 잠금은 짧게만 잡는다.
     func data(_ index: Int) throws -> Data {
-        lock.lock(); defer { lock.unlock() }
-        guard let plan = plan(index) else { throw PDFError.page(index + 1) }
-        switch plan {
-        case .jpeg(let stream, _):
+        lock.lock()
+        guard let plan = plan(index) else { lock.unlock(); throw PDFError.page(index + 1) }
+        if case .jpeg(let stream, _) = plan {
             var format = CGPDFDataFormat.raw
-            if let d = CGPDFStreamCopyData(stream, &format) as Data?, format == .jpegEncoded { return d }
-            return try render(index)
-        case .render:
-            return try render(index)
+            let d = CGPDFStreamCopyData(stream, &format) as Data?
+            lock.unlock()
+            if let d, format == .jpegEncoded { return d }
+        } else {
+            let hit = rendered.first(where: { $0.0 == index })?.1
+            lock.unlock()
+            if let hit { return hit }
         }
+        return try render(index)
     }
 
     // MARK: - 쪽 분석
@@ -250,10 +307,22 @@ final class PDFSource {
 
     // MARK: - 렌더링
 
+    /// ⌘C 복사 등 Data가 필요한 곳: 최대 크기로 그려 JPEG으로. 최근 몇 장은 들고 있는다.
     private func render(_ index: Int) throws -> Data {
-        if let hit = rendered.first(where: { $0.0 == index }) { return hit.1 }
-        guard let page = document.page(at: index + 1) else { throw PDFError.page(index + 1) }
-        let size = Self.renderSize(page)
+        let image = try renderImage(index, longSide: Self.renderLongSide)
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { throw PDFError.page(index + 1) }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { throw PDFError.page(index + 1) }
+        let data = out as Data
+        lock.lock()
+        rendered.append((index, data))
+        if rendered.count > 6 { rendered.removeFirst() }
+        lock.unlock()
+        return data
+    }
+
+    private static func draw(_ page: CGPDFPage, size: CGSize, index: Int) throws -> CGImage {
         guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                   bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { throw PDFError.page(index + 1) }
@@ -269,13 +338,6 @@ final class PDFSource {
         ctx.clip(to: box)
         ctx.drawPDFPage(page)
         guard let image = ctx.makeImage() else { throw PDFError.page(index + 1) }
-        let out = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { throw PDFError.page(index + 1) }
-        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { throw PDFError.page(index + 1) }
-        let data = out as Data
-        rendered.append((index, data))
-        if rendered.count > 6 { rendered.removeFirst() }
-        return data
+        return image
     }
 }

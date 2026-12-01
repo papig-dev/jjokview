@@ -102,6 +102,12 @@ struct Page {
         }
     }
 
+    /// PDF에서 그려야 하는 쪽이면 화면 크기(`maxPixel`)로 그린 이미지. 아니면 nil(데이터를 풀어 디코딩한다).
+    func renderedImage(maxPixel: Int) throws -> CGImage? {
+        guard case .pdf(let s, let i) = ref, s.needsRender(i) else { return nil }
+        return try s.renderImage(i, longSide: CGFloat(maxPixel))
+    }
+
     /// 이미지를 풀지 않고 아는 픽셀 크기(PDF). 나머지는 nil(헤더를 읽어 잰다).
     var intrinsicSize: CGSize? {
         if case .pdf(let s, let i) = ref { return s.pixelSize(i) }
@@ -116,9 +122,9 @@ struct Page {
             defer { try? fh.close() }
             return try? fh.read(upToCount: 65_536)
         case .zip(let z, let e): return try? z.prefix(of: e, count: 65_536)
-        case .libarchive(let r, let i): return r.isReady(i) ? try? r.data(at: i) : nil
+        case .libarchive(let r, let i): return r.headerData(at: i)
         case .pdf: return nil
-        case .unrar(let r, let i): return r.isReady(i) ? try? r.data(at: i) : nil
+        case .unrar(let r, let i): return r.headerData(at: i)
         }
     }
 }

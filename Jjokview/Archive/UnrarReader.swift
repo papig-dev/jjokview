@@ -6,7 +6,8 @@ import Foundation
 /// 책·쪽 ID와 디스크 캐시 동작을 그대로 두려고).
 ///
 /// 풀린 데이터는 디스크에 쓰지 않는다.
-/// - 일반 RAR: 쪽마다 아카이브를 새로 열어 그 엔트리만 메모리로 푼다(앞 엔트리는 건너뛰기 = seek). 최근 쪽 몇 개는 메모리에 둔다.
+/// - 일반 RAR: 열어 둔 핸들(`ForwardCursors`, 2개)로 앞으로 이어 읽으며 그 엔트리만 메모리로 푼다. 쪽마다 새로 열면
+///   암호 키를 매번 다시 계산해 쪽당 13–40ms였다(이어 읽으면 0.5ms). 최근 쪽 몇 개는 메모리에 둔다.
 /// - solid RAR: 뒤 쪽을 풀려면 앞을 모두 풀어야 해서 쪽마다 열면 O(n²)이다. 백그라운드 스레드 하나가 물리 순서대로
 ///   한 번 풀어 메모리에 쌓는다(상한 `solidBudget`). 상한을 넘은 쪽은 요청 때 처음부터 다시 풀어 준다(느리지만 맞다).
 final class UnrarReader {
@@ -57,6 +58,10 @@ final class UnrarReader {
     private let budget: Int
     private let state = State()
     private var started = false
+    /// 앞으로만 읽는 열린 핸들(일반 RAR, solid의 상한 밖 쪽). 사전이 큰 파일은 읽고 바로 닫는다.
+    private var cursors: ForwardCursors<OpaquePointer>!
+    /// 이보다 큰 사전(KB)은 핸들을 열어 두지 않는다(unrar가 사전 크기만큼 메모리를 잡는다).
+    static let keepOpenDictKB: UInt32 = 64 << 10
 
     /// solid 순차 해제가 메모리에 쌓는 상한.
     static var solidBudget: Int { Int(min(UInt64(1) << 30, ProcessInfo.processInfo.physicalMemory / 8)) }
@@ -124,6 +129,11 @@ final class UnrarReader {
         self.parts = volumes
         self.password = password
         budget = solidBudget
+        cursors = ForwardCursors(open: {
+            var code: Int32 = 0
+            guard let h = Self.open(volumes, password: password, extract: true, code: &code) else { throw Self.error(for: code) }
+            return h.handle
+        }, close: { jv_rar_close($0) })
         isSolid = h.flags & UInt32(JV_RAR_ARC_SOLID) != 0
         var e = jv_rar_entry()
         var i = 0
@@ -167,6 +177,7 @@ final class UnrarReader {
 
     /// 해제를 멈춘다. 기다리던 쪽 요청은 오류로 끝난다. 메모리에 든 쪽도 놓는다.
     func cancel() {
+        cursors.closeAll()
         state.condition.lock()
         state.cancelled = true
         state.store = [:]; state.order = []; state.storedBytes = 0
@@ -218,6 +229,32 @@ final class UnrarReader {
     }
 
     // MARK: - 데이터
+
+    /// 열어 둔 핸들로 엔트리 하나를 푼다. 핸들이 요청한 엔트리보다 앞에 있으면 건너뛰며 이어 읽고, 아니면 다시 연다.
+    private func readWithCursor(_ index: Int) throws -> Data {
+        do {
+            return try cursors.read(index) { h, next, target in
+                var e = jv_rar_entry()
+                while true {
+                    let r = jv_rar_read_header(h, &e)
+                    if r == JV_RAR_END_ARCHIVE { throw ReaderError.missing }
+                    guard r == JV_RAR_OK else { throw Self.error(for: r) }
+                    let continuation = e.flags & UInt32(JV_RAR_ENTRY_SPLITBEFORE) != 0
+                    if continuation || next < target {
+                        let sk = jv_rar_skip(h)
+                        guard sk == JV_RAR_OK else { throw Self.error(for: sk) }
+                        if !continuation { next += 1 }
+                        continue
+                    }
+                    let data = try Self.extractCurrent(h)
+                    next += 1
+                    return (data, e.dictKB <= Self.keepOpenDictKB)
+                }
+            }
+        } catch is CancellationError {
+            throw ReaderError.missing
+        }
+    }
 
     /// 엔트리 하나를 메모리로 푼다. 호출마다 따로 연다(여러 스레드에서 불러도 된다).
     private static func readEntry(_ parts: [URL], password: String, index: Int) throws -> Data {
@@ -321,10 +358,17 @@ final class UnrarReader {
         state.condition.unlock()
         if let cached { return cached }
         if cancelled { throw ReaderError.missing }
-        // 일반 RAR, 또는 solid에서 메모리 상한을 넘겨 버린 쪽: 이 쪽만 따로 푼다.
-        let data = try Self.readEntry(parts, password: password, index: index)
+        // 일반 RAR, 또는 solid에서 메모리 상한을 넘겨 버린 쪽: 열어 둔 핸들로 이어 읽는다.
+        let data = try readWithCursor(index)
         if !isSolid { remember(data, at: index) }
         return data
+    }
+
+    /// 크기 재기용 앞부분. 일반 RAR는 이어 읽기가 싸서(쪽당 ~0.5ms) 풀어서 기억해 두고 앞 64KB를 준다.
+    /// solid는 순차 해제가 닿은 쪽만(안 닿았으면 nil — 기다리지 않는다).
+    func headerData(at index: Int) -> Data? {
+        if isSolid { return isReady(index) ? (try? data(at: index))?.prefix(65_536) : nil }
+        return (try? data(at: index))?.prefix(65_536)
     }
 
     private func remember(_ data: Data, at index: Int) {

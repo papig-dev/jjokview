@@ -263,6 +263,7 @@ int jv_rar_read_header(jv_rar *r, jv_rar_entry *e) {
         e->nameLength = r->name.size();
         e->size = (uint64_t)r->header.UnpSize | (uint64_t)r->header.UnpSizeHigh << 32;
         e->flags = r->header.Flags;
+        e->dictKB = r->header.DictSize;
         return JV_RAR_OK;
     } catch (...) {
         return JV_RAR_NO_MEMORY;
