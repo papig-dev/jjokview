@@ -135,7 +135,7 @@ final class StripScrollView: NSScrollView {
             let layer = layers[i] ?? {
                 let l = CALayer()
                 l.contentsGravity = .resize
-                l.backgroundColor = NSColor(white: 0.12, alpha: 1).cgColor
+                l.backgroundColor = ReaderBackground.current.placeholder
                 doc.layer?.addSublayer(l)
                 layers[i] = l
                 return l

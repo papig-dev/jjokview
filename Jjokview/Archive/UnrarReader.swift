@@ -37,15 +37,15 @@ final class UnrarReader {
 
         static func describe(_ code: Int32) -> String {
             switch code {
-            case JV_RAR_BAD_DATA: return "RAR: damaged data"
-            case JV_RAR_BAD_ARCHIVE: return "RAR: not a valid archive"
-            case JV_RAR_UNKNOWN_FORMAT: return "RAR: unknown format"
-            case JV_RAR_EOPEN: return "RAR: cannot open file"
-            case JV_RAR_EREAD: return "RAR: read error"
-            case JV_RAR_NO_MEMORY: return "RAR: out of memory"
-            case JV_RAR_LARGE_DICT: return "RAR: dictionary too large"
-            case JV_RAR_TOO_LARGE: return "RAR: entry too large"
-            default: return "RAR error \(code)"
+            case JV_RAR_BAD_DATA: return String(localized: "The RAR data is damaged")
+            case JV_RAR_BAD_ARCHIVE: return String(localized: "Not a valid RAR archive")
+            case JV_RAR_UNKNOWN_FORMAT: return String(localized: "Unknown RAR format")
+            case JV_RAR_EOPEN: return String(localized: "The RAR file can’t be opened")
+            case JV_RAR_EREAD: return String(localized: "Error reading the RAR file")
+            case JV_RAR_NO_MEMORY: return String(localized: "Not enough memory for this RAR file")
+            case JV_RAR_LARGE_DICT: return String(localized: "The RAR dictionary is too large")
+            case JV_RAR_TOO_LARGE: return String(localized: "This page is too large")
+            default: return String(localized: "RAR error \(code)")
             }
         }
     }

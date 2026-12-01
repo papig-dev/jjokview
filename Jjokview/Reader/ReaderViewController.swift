@@ -18,6 +18,12 @@ final class ReaderViewController: NSViewController {
     private var displayLink: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
 
+    private var backgroundObserver: NSObjectProtocol?
+
+    deinit {
+        if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
+    }
+
     init(controller: ReaderController) {
         self.controller = controller
         super.init(nibName: nil, bundle: nil)
@@ -31,8 +37,10 @@ final class ReaderViewController: NSViewController {
         root.layer?.backgroundColor = NSColor.black.cgColor
         root.registerForDraggedTypes([.fileURL])
         applyBackground()
-        NotificationCenter.default.addObserver(forName: AppPreferences.didChange, object: nil, queue: .main) { [weak self] _ in
-            self?.applyBackground()
+        backgroundObserver = NotificationCenter.default.addObserver(forName: AppPreferences.didChange, object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.applyBackground()
+            if self.controller.hasBook { self.refresh() }   // 읽는 중인 칸 색도 새 배경에 맞춘다
         }
         root.onDrop = { [weak self] url in self?.open(url) }
         view = root
@@ -390,6 +398,7 @@ final class PassthroughHostingView<Content: View>: NSHostingView<Content> {
 struct ReaderOverlay: View {
     @ObservedObject var controller: ReaderController
     @ObservedObject var store = LibraryStore.shared
+    @AppStorage(ReaderBackground.key) private var background = ReaderBackground.black.rawValue
     var open: () -> Void
     var openRecent: (BookRecord) -> Void
 
@@ -399,7 +408,9 @@ struct ReaderOverlay: View {
                 WelcomeView(open: open, openRecent: openRecent)
             }
             if controller.loading {
-                ProgressView().controlSize(.large).colorScheme(.dark)
+                // 흰 배경에서 권을 넘길 때 어두운 테마 표시는 거의 안 보인다. 시작 화면(책 없음)은 늘 검정.
+                ProgressView().controlSize(.large)
+                    .colorScheme(controller.hasBook && background == ReaderBackground.white.rawValue ? .light : .dark)
             }
             VStack {
                 Spacer()

@@ -27,6 +27,28 @@ final class ArchivePasswords {
         lock.lock(); byArchive[key] = nil; lock.unlock()
     }
 
+    /// ZIP 암호로 시도할 바이트들. ZIP은 암호를 바이트로 쓴다: 맥·7-Zip AES는 UTF-8, 한국어 윈도우에서 만든 ZipCrypto는
+    /// CP949(시스템 코드 페이지). 같은 "만화암호"도 바이트가 달라 UTF-8로만 넣으면 맞는 암호가 틀렸다고 나왔다.
+    static func zipEncodings(of password: String) -> [Data] {
+        let nfc = password.precomposedStringWithCanonicalMapping
+        var out = [Data(nfc.utf8)]
+        if !nfc.allSatisfy(\.isASCII), let cp949 = nfc.data(using: NameEncoding.cp949.stringEncoding), !out.contains(cp949) {
+            out.append(cp949)
+        }
+        if Data(password.utf8) != out[0] { out.append(Data(password.utf8)) }   // 입력 그대로(드물게 NFD로 만든 암호)
+        return out
+    }
+
+    /// PDF 암호로 시도할 문자열들. AES-256 PDF는 암호를 SASLprep(NFKC)로 맞춰 쓰는데, CoreGraphics는 받은 그대로 쓴다.
+    /// 한글을 자모 분리형(NFD)으로 주면 맞는 암호도 실패했다(실측: NFC만 열림).
+    static func pdfVariants(of password: String) -> [String] {
+        // 중복은 바이트로 가린다. Swift String ==는 NFC와 NFD를 같다고 봐서 NFC 변형이 빠졌었다.
+        var out: [String] = []
+        for v in [password, password.precomposedStringWithCanonicalMapping, password.precomposedStringWithCompatibilityMapping]
+        where !out.contains(where: { Array($0.utf8) == Array(v.utf8) }) { out.append(v) }
+        return out
+    }
+
     /// 모두 잊는다(테스트용).
     func removeAll() {
         lock.lock(); byArchive = [:]; recent = []; lock.unlock()

@@ -35,7 +35,8 @@ final class LibArchiveReader {
     let url: URL
     /// 실제로 읽는 파일들(분할 압축이면 조각 순서대로, 아니면 `url` 하나).
     let parts: [URL]
-    private let passphrase: String?
+    /// 암호 바이트(끝에 0 없음). ZIP 암호는 문자열이 아니라 바이트라, 같은 한글 암호도 UTF-8과 CP949가 다르다.
+    private let passphrase: Data?
     private var randomAccess: Bool { passphrase != nil }
     private(set) var entries: [Entry] = []
     private let cacheDir: URL
@@ -61,7 +62,7 @@ final class LibArchiveReader {
     /// - Parameters:
     ///   - parts: 분할 압축의 조각들(첫 조각부터). nil이면 `url` 하나.
     ///   - passphrase: 암호 ZIP. 주면 첫 암호 엔트리를 끝까지 풀어 암호를 확인한다(틀리면 `wrongPassword`).
-    init(url: URL, parts: [URL]? = nil, cacheKey: String, passphrase: String? = nil) throws {
+    init(url: URL, parts: [URL]? = nil, cacheKey: String, passphrase: Data? = nil) throws {
         self.url = url
         self.parts = parts ?? [url]
         self.passphrase = passphrase
@@ -112,11 +113,15 @@ final class LibArchiveReader {
     }
 
     /// 아카이브를 연다. 조각이 여럿이면 libarchive가 순서대로 이어 읽는다. 돌려받은 포인터는 archive_read_free로 놓을 것.
-    private static func open(_ parts: [URL], passphrase: String?) throws -> OpaquePointer {
+    private static func open(_ parts: [URL], passphrase: Data?) throws -> OpaquePointer {
         guard let a = archive_read_new() else { throw ReaderError.open("alloc") }
         archive_read_support_filter_all(a)
         archive_read_support_format_all(a)
-        if let passphrase { archive_read_add_passphrase(a, passphrase) }
+        if let passphrase {
+            var bytes = [CChar](passphrase.map { CChar(bitPattern: $0) })
+            bytes.append(0)
+            archive_read_add_passphrase(a, bytes)
+        }
         let r: Int32
         if parts.count == 1 {
             r = archive_read_open_filename(a, parts[0].path, 1 << 16)
@@ -313,7 +318,7 @@ final class LibArchiveReader {
     }
 
     /// 엔트리 하나만 푼다(암호 확인용). 앞 엔트리는 건너뛴다. 호출마다 따로 열어서 여러 스레드에서 불러도 된다.
-    private static func readEntry(_ parts: [URL], passphrase: String?, index: Int) throws -> Data {
+    private static func readEntry(_ parts: [URL], passphrase: Data?, index: Int) throws -> Data {
         let a = try open(parts, passphrase: passphrase)
         defer { archive_read_free(a) }
         var entry: OpaquePointer?

@@ -86,13 +86,15 @@ final class ArchiveCache {
         let passwords = ArchivePasswords.shared
         let (entered, remembered) = passwords.candidates(for: passwordKey)
         for pw in [entered].compactMap({ $0 }) + remembered {
-            do {
-                let r = try LibArchiveReader(url: url, cacheKey: key, passphrase: pw)
-                passwords.confirm(pw, for: passwordKey)
-                others[url] = r
-                return r
-            } catch LibArchiveReader.ReaderError.wrongPassword {
-                continue
+            for bytes in ArchivePasswords.zipEncodings(of: pw) {
+                do {
+                    let r = try LibArchiveReader(url: url, cacheKey: key, passphrase: bytes)
+                    passwords.confirm(pw, for: passwordKey)
+                    others[url] = r
+                    return r
+                } catch LibArchiveReader.ReaderError.wrongPassword {
+                    continue
+                }
             }
         }
         let file = url.lastPathComponent

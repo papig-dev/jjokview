@@ -110,7 +110,7 @@ final class SpreadScrollView: NSScrollView {
                 // 다른 책이나 다른 쪽의 이미지가 남아 보이지 않게 비운다.
                 if layer.value(forKey: "page") as? String != "\(book.cacheKey)#\(part.page)" {
                     layer.contents = nil
-                    layer.backgroundColor = NSColor(white: 0.12, alpha: 1).cgColor   // 세로 보기처럼 읽는 중인 칸을 보인다
+                    layer.backgroundColor = ReaderBackground.current.placeholder   // 세로 보기처럼 읽는 중인 칸을 보인다
                 }
                 // 보정(특히 AI)은 오래 걸린다. 그동안 보정 없는 이미지를 먼저 보여주고, 끝나면 바꿔 넣는다.
                 if sharpen != .off {

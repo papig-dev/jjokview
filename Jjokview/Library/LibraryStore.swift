@@ -87,6 +87,14 @@ enum ReaderBackground: String, CaseIterable {
         case .white: return .white
         }
     }
+    /// 아직 그리지 못한(읽는 중인) 쪽 칸. 배경보다 살짝 밝거나 어둡게 — 흰 배경에서 어두운 칸이 깜빡이지 않게.
+    var placeholder: CGColor {
+        switch self {
+        case .black: return NSColor(white: 0.12, alpha: 1).cgColor
+        case .gray: return NSColor(white: 0.30, alpha: 1).cgColor
+        case .white: return NSColor(white: 0.90, alpha: 1).cgColor
+        }
+    }
 }
 
 /// 자동 넘기기 설정(앱 전체).

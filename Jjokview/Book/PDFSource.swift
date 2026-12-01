@@ -62,15 +62,16 @@ final class PDFSource {
             if doc.unlockWithPassword("") { used = "" } else {
                 let name = url.lastPathComponent
                 let (entered, others) = ArchivePasswords.shared.candidates(for: key)
+                func unlock(_ pw: String) -> String? { ArchivePasswords.pdfVariants(of: pw).first { doc.unlockWithPassword($0) } }
                 if let entered {
-                    guard doc.unlockWithPassword(entered) else {
+                    guard let ok = unlock(entered) else {
                         ArchivePasswords.shared.forgetEntered(for: key)
                         throw ArchivePasswordError.incorrect(file: name, key: key)
                     }
                     ArchivePasswords.shared.confirm(entered, for: key)
-                    used = entered
-                } else if let ok = others.first(where: { doc.unlockWithPassword($0) }) {
-                    ArchivePasswords.shared.confirm(ok, for: key)
+                    used = ok
+                } else if let pw = others.first(where: { unlock($0) != nil }), let ok = unlock(pw) {
+                    ArchivePasswords.shared.confirm(pw, for: key)
                     used = ok
                 } else {
                     throw ArchivePasswordError.required(file: name, key: key)

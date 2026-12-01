@@ -299,4 +299,29 @@ final class UnrarTests: XCTestCase {
             XCTAssertEqual(wrong, [], name)
         }
     }
+
+    /// 한글 암호. ZIP 암호는 바이트라 한국어 윈도우 ZipCrypto는 CP949, 맥 zip은 UTF-8로 저장된다 — 둘 다 열려야 한다.
+    /// AES-256 PDF는 NFC로만 열린다(CoreGraphics). 입력이 자모 분리형(NFD)이어도 열려야 한다. 암호 "만화암호".
+    func testKoreanPasswordsForZipAndPDF() throws {
+        let nfc = "만화암호".precomposedStringWithCanonicalMapping
+        let nfd = "만화암호".decomposedStringWithCanonicalMapping
+        XCTAssertNotEqual(Data(nfc.utf8), Data(nfd.utf8))
+        for name in ["kopw_cp949.zip", "kopw_utf8.zip", "kopw_r6.pdf"] {
+            for typed in [nfc, nfd] {
+                ArchivePasswords.shared.removeAll()
+                let url = try copy([name])[0]
+                let cache = ArchiveCache()
+                var key = ""
+                XCTAssertThrowsError(try BookLoader.load(.archive(url), cache: cache)) {
+                    guard case ArchivePasswordError.required(_, let k) = $0 else { return XCTFail("\(name): \($0)") }
+                    key = k
+                }
+                ArchivePasswords.shared.setEntered(typed, for: key)
+                let book = try BookLoader.load(.archive(url), cache: cache)
+                XCTAssertFalse(book.pages.isEmpty, name)
+                XCTAssertNotNil(ImagePipeline.size(of: try book.pages[0].data()), "\(name) \(typed == nfc ? "NFC" : "NFD")")
+            }
+        }
+        ArchivePasswords.shared.removeAll()
+    }
 }
