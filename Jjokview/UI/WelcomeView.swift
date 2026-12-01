@@ -43,7 +43,8 @@ struct WelcomeView: View {
                                 Spacer(minLength: 12)
                                 ProgressView(value: r.progress)
                                     .frame(width: 60)
-                                Text(r.lastOpened, style: .relative)
+                                // "23시간 전 / 어제 / 2개월 전". style: .relative는 "23시간 3분"처럼 "전" 없이 경과 시간만, 1분마다 바뀌며 보였다.
+                                Text(r.lastOpened.formatted(.relative(presentation: .named)))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .frame(width: 90, alignment: .trailing)
