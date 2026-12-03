@@ -2428,6 +2428,17 @@
         }
       }
     },
+    "This file is identical to %@. The same volume may have been downloaded twice.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 파일과 내용이 똑같습니다. 같은 권을 두 번 받았을 수 있어요."
+          }
+        }
+      }
+    },
     "This file is not a ZIP archive.": {
       "extractionState": "manual",
       "localizations": {

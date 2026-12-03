@@ -99,6 +99,8 @@
 - 마우스(`Reader/ReaderMouse.swift`): 한 번 클릭 = 넘김(`ClickMode` sides 기본: RTL은 왼쪽이 다음, 세로는 아래 절반이 한 화면 아래 /
   buttons: 꿀뷰식 왼쪽 다음·오른쪽 이전 / off), 끌기 = 팬. 두 번 클릭 확대는 없앴다(첫 클릭에 넘어감).
   **NSClipView는 클릭을 스크롤 뷰로 넘기지 않는다** → `CenteringClipView`가 mouseDown/rightMouseDown을 전달(안 하면 쪽 바깥 빈 곳 클릭이 무시됨).
+- 같은 파일 권(`BookLoader.sameFileVolumes`): 열 때 시리즈에서 크기가 같은 압축 파일만 지문을 비교해, 같으면 토스트로 알린다
+  (18권 파일이 17권과 바이트까지 같은 경우). 책 ID가 내용 지문이라 둘은 읽던 위치·북마크를 함께 쓴다. 폴더·묶음 압축 안 권은 대상 아님.
 - 이어보기·최근 메뉴는 `displayTitle`(확장자 없음) + `seriesName`(폴더/묶음 압축 이름)으로 같은 이름 권을 구분. 창 부제목 = 시리즈 · n / N.
 
 - 쪽 막대(`Reader/PageBar.swift`): 읽기 화면 아래 80pt에 마우스가 오면 표시, 2.5초 뒤 숨김. 끄는 동안 썸네일 미리보기, 놓으면 이동.

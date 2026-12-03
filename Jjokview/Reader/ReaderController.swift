@@ -133,6 +133,7 @@ final class ReaderController: ObservableObject {
                 let volume = shelf.current
                 let book = try BookLoader.load(volume, cache: cache, encoding: Self.savedEncoding(for: volume, recent: recent))
                 self.warmLeadingSizes(book)
+                let sameFile = BookLoader.sameFileVolumes(as: volume, in: shelf, cache: cache).map(\.title)
                 DispatchQueue.main.async {
                     // 늦게 온 결과는 버리되, 이 요청이 시작한 보안 범위 접근은 끝낸다(안 하면 커널 자원이 샌다).
                     guard request == self.requestID else {
@@ -140,7 +141,7 @@ final class ReaderController: ObservableObject {
                         return
                     }
                     self.adoptAccess(accessURL)
-                    self.present(book, shelf: shelf, rootURL: url, bookmarkData: bookmarkData, anchor: nil)
+                    self.present(book, shelf: shelf, rootURL: url, bookmarkData: bookmarkData, anchor: nil, sameFile: sameFile)
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -205,10 +206,11 @@ final class ReaderController: ObservableObject {
                 self.warmLeadingSizes(book)
                 var s = shelf
                 s.index = s.volumes.firstIndex(of: volume) ?? s.index
+                let sameFile = BookLoader.sameFileVolumes(as: volume, in: s, cache: cache).map(\.title)
                 DispatchQueue.main.async {
                     guard request == self.requestID else { return }
                     self.present(book, shelf: s, rootURL: nil, bookmarkData: nil,
-                                 anchor: fromStart ? PageAnchor(pageID: "", pageIndex: 0) : anchor)
+                                 anchor: fromStart ? PageAnchor(pageID: "", pageIndex: 0) : anchor, sameFile: sameFile)
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -222,7 +224,8 @@ final class ReaderController: ObservableObject {
         }
     }
 
-    private func present(_ book: Book, shelf: Shelf, rootURL: URL?, bookmarkData: Data?, anchor: PageAnchor?) {
+    /// - Parameter sameFile: 시리즈에서 이 권과 같은 파일인 다른 권 이름(`BookLoader.sameFileVolumes`).
+    private func present(_ book: Book, shelf: Shelf, rootURL: URL?, bookmarkData: Data?, anchor: PageAnchor?, sameFile: [String] = []) {
         savePosition()
         // 다른 파일로 바뀌면 이전 파일의 열린 아카이브(fd, 해제 스레드)를 놓는다.
         cache.keepOnly(book.volume.fileURL)
@@ -260,12 +263,17 @@ final class ReaderController: ObservableObject {
         // 손상 안내가 이어보기 안내에 가려지지 않게 함께 보인다(손상 안내가 먼저).
         var notes: [String] = []
         if book.recovered { notes.append(String(localized: "This archive was damaged. Recovered pages are shown.")) }
+        // 같은 권을 두 번 받은 파일(17권 = 18권). 진짜 그 권은 빠져 있고, 읽던 위치·북마크도 둘이 함께 쓴다.
+        if !sameFile.isEmpty {
+            let names = sameFile.map { "“\($0)”" }.joined(separator: ", ")
+            notes.append(String(localized: "This file is identical to \(names). The same volume may have been downloaded twice."))
+        }
         if resumed {
             notes.append(String(localized: "Resuming from page \(currentPage + 1) · ⌘↑ to start over"))
         } else if shelf.needsFolderAccess != nil, shelf.volumes.count == 1 {
             notes.append(String(localized: "To use [ and ] for other volumes in this folder, press ] to allow folder access"))
         }
-        if !notes.isEmpty { showToast(notes.joined(separator: "\n"), seconds: notes.count > 1 ? 4.5 : 2.5) }
+        if !notes.isEmpty { showToast(notes.joined(separator: "\n"), seconds: notes.count > 1 || !sameFile.isEmpty ? 4.5 : 2.5) }
         measureSizes(book)
     }
 

@@ -412,6 +412,25 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(VolumeRef.archive(opened), .archive(dir.appendingPathComponent("만화02.zip")))
     }
 
+    /// 같은 권을 두 번 받은 시리즈(18권 파일이 17권과 바이트까지 같음): 서로를 같은 파일로 찾고, 크기만 같은 다른 권은 아니다.
+    func testSameFileVolumesFindsDuplicateDownload() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("중복권-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func zip(_ byte: UInt8) -> Data { var b = ZipBuilder(); b.add(Data("1.jpg".utf8), Data([byte])); return b.build() }
+        try zip(1).write(to: dir.appendingPathComponent("만화 16권.zip"))
+        try zip(2).write(to: dir.appendingPathComponent("만화 17권.zip"))
+        try zip(2).write(to: dir.appendingPathComponent("만화 18권.zip"))
+        try zip(3).write(to: dir.appendingPathComponent("만화 19권.zip"))   // 크기는 같고 내용만 다름
+        let cache = ArchiveCache()
+        let shelf = try BookLoader.shelf(for: dir.appendingPathComponent("만화 18권.zip"), cache: cache)
+        XCTAssertEqual(shelf.volumes.count, 4)
+        XCTAssertEqual(BookLoader.sameFileVolumes(as: shelf.current, in: shelf, cache: cache).map(\.title), ["만화 17권"])
+        XCTAssertEqual(BookLoader.sameFileVolumes(as: shelf.volumes[1], in: shelf, cache: cache).map(\.title), ["만화 18권"])
+        XCTAssertEqual(BookLoader.sameFileVolumes(as: shelf.volumes[0], in: shelf, cache: cache), [])
+        XCTAssertEqual(BookLoader.sameFileVolumes(as: shelf.volumes[3], in: shelf, cache: cache), [])
+    }
+
     // MARK: 악성·손상 입력 (2026-11-30)
 
     /// 중앙 디렉터리 없이 데이터 디스크립터 플래그가 있고 extra 길이가 파일 끝을 넘는 40바이트 파일.

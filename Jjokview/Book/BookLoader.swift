@@ -185,6 +185,18 @@ enum BookLoader {
 
     // MARK: - 시리즈 구성
 
+    /// 시리즈에서 이 권과 같은 파일인 다른 권(크기와 앞뒤 64KB 지문이 같음). 17권을 18권 이름으로 받은 경우 등.
+    /// 책 ID가 내용 지문이라 이런 두 권은 읽던 위치·북마크를 함께 쓴다. 크기가 같은 파일만 지문을 잰다.
+    static func sameFileVolumes(as volume: VolumeRef, in shelf: Shelf, cache: ArchiveCache) -> [VolumeRef] {
+        guard case .archive(let url) = volume, shelf.volumes.count > 1 else { return [] }
+        func size(_ u: URL) -> Int? { try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize }
+        guard let mine = size(url), let fp = try? cache.fingerprint(url) else { return [] }
+        return shelf.volumes.filter { v in
+            guard case .archive(let other) = v, v != volume, size(other) == mine else { return false }
+            return (try? cache.fingerprint(other)) == fp
+        }
+    }
+
     /// 사용자가 연 위치에서 시리즈와 시작 권을 정한다.
     static func shelf(for url: URL, cache: ArchiveCache, preferred: (([VolumeRef]) -> Int?)? = nil) throws -> Shelf {
         var isDir: ObjCBool = false
