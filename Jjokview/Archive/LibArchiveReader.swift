@@ -38,6 +38,8 @@ final class LibArchiveReader {
     /// 암호 바이트(끝에 0 없음). ZIP 암호는 문자열이 아니라 바이트라, 같은 한글 암호도 UTF-8과 CP949가 다르다.
     private let passphrase: Data?
     private var randomAccess: Bool { passphrase != nil }
+    /// 암호로 푸는 읽기인지(풀린 내용을 디스크에 남기지 않는 판단용).
+    var isEncrypted: Bool { passphrase != nil }
     private(set) var entries: [Entry] = []
     private let cacheDir: URL
     private let state = State()

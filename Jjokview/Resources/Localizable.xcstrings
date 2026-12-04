@@ -546,6 +546,17 @@
         }
       }
     },
+    "Clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지우기"
+          }
+        }
+      }
+    },
     "Clear Menu": {
       "extractionState": "manual",
       "localizations": {
@@ -774,6 +785,28 @@
         }
       }
     },
+    "Dialogue Search": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대사 검색"
+          }
+        }
+      }
+    },
+    "Dialogue search is off": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대사 검색이 꺼져 있습니다"
+          }
+        }
+      }
+    },
     "Direction": {
       "extractionState": "manual",
       "localizations": {
@@ -968,6 +1001,17 @@
         }
       }
     },
+    "Find Dialogue…": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대사 찾기…"
+          }
+        }
+      }
+    },
     "First Page": {
       "extractionState": "manual",
       "localizations": {
@@ -1085,6 +1129,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "10쪽 앞으로"
+          }
+        }
+      }
+    },
+    "Found with one letter different. Text recognition may have misread a letter.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "글자 하나가 다른 곳입니다(인식 오류일 수 있음)."
           }
         }
       }
@@ -1490,6 +1545,39 @@
         }
       }
     },
+    "No matches": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "찾은 쪽이 없습니다"
+          }
+        }
+      }
+    },
+    "No matches yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 찾은 쪽이 없습니다"
+          }
+        }
+      }
+    },
+    "No text was found in this book": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 권에서는 글자를 찾지 못했습니다"
+          }
+        }
+      }
+    },
     "Note": {
       "extractionState": "manual",
       "localizations": {
@@ -1605,6 +1693,39 @@
           "stringUnit": {
             "state": "translated",
             "value": "쪽 이동"
+          }
+        }
+      }
+    },
+    "Pages are still being read": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쪽 글자를 읽는 중입니다"
+          }
+        }
+      }
+    },
+    "Pages found: %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "찾은 쪽 %lld개"
+          }
+        }
+      }
+    },
+    "Pages with only pictures, vertical text, or text in another language can’t be searched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "그림만 있는 쪽, 세로 글씨, 다른 언어의 글자는 검색되지 않습니다."
           }
         }
       }
@@ -1785,6 +1906,39 @@
         }
       }
     },
+    "Reading text": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "글자 읽는 중"
+          }
+        }
+      }
+    },
+    "Reading text… %lld / %lld pages": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "글자 읽는 중… %1$lld / %2$lld쪽"
+          }
+        }
+      }
+    },
+    "Recognize page text for Dialogue Search (⌘F)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "쪽 글자를 인식해 대사 검색 쓰기 (⌘F)"
+          }
+        }
+      }
+    },
     "Redo": {
       "extractionState": "manual",
       "localizations": {
@@ -1912,6 +2066,50 @@
           "stringUnit": {
             "state": "translated",
             "value": "오른쪽→왼쪽"
+          }
+        }
+      }
+    },
+    "Search": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "검색"
+          }
+        }
+      }
+    },
+    "Search (⌘F)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "검색 (⌘F)"
+          }
+        }
+      }
+    },
+    "Search dialogue": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대사 검색"
+          }
+        }
+      }
+    },
+    "Search the dialogue in this book": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 권의 대사를 찾습니다"
           }
         }
       }
@@ -2175,6 +2373,17 @@
         }
       }
     },
+    "Speech bubbles are read on this Mac. Large sound effects and vertical text may be missed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "말풍선 글자를 이 맥에서 읽습니다. 크게 그린 효과음이나 세로 글씨는 놓칠 수 있습니다."
+          }
+        }
+      }
+    },
     "Split Two-Page Scans": {
       "extractionState": "manual",
       "localizations": {
@@ -2434,7 +2643,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 파일과 내용이 똑같습니다. 같은 권을 두 번 받았을 수 있어요."
+            "value": "이 파일은 %@ 파일과 내용이 같습니다. 같은 권을 두 번 받았을 수 있습니다."
           }
         }
       }
@@ -2556,6 +2765,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "같은 폴더의 다른 권을 [ ] 로 보려면 ] 를 눌러 폴더 접근을 허용하세요"
+          }
+        }
+      }
+    },
+    "Turn it on in Settings → Dialogue Search.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 → 대사 검색에서 켤 수 있습니다."
           }
         }
       }
@@ -2744,6 +2964,17 @@
         }
       }
     },
+    "When you open a book, its pages are read in advance with the Mac’s built-in text recognition. Nothing is sent off your Mac, and text from books opened with a password is not saved. Turning this off deletes the saved text.": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "책을 열면 맥에 내장된 글자 인식으로 쪽 글자를 미리 읽습니다. 맥 밖으로 보내지 않으며, 암호로 연 책의 글자는 저장하지 않습니다. 끄면 저장해 둔 글자도 지웁니다."
+          }
+        }
+      }
+    },
     "White": {
       "extractionState": "manual",
       "localizations": {
@@ -2838,6 +3069,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld쪽"
+          }
+        }
+      }
+    },
+    "similar": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "비슷함"
           }
         }
       }

@@ -44,10 +44,13 @@ struct WelcomeView: View {
                                 ProgressView(value: r.progress)
                                     .frame(width: 60)
                                 // "23시간 전 / 어제 / 2개월 전". style: .relative는 "23시간 3분"처럼 "전" 없이 경과 시간만, 1분마다 바뀌며 보였다.
-                                Text(r.lastOpened.formatted(.relative(presentation: .named)))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 90, alignment: .trailing)
+                                // 창을 띄워 둔 채 시간이 지나도 "방금"에 머물지 않게 1분마다 다시 쓴다.
+                                TimelineView(.everyMinute) { _ in
+                                    Text(r.lastOpened.formatted(.relative(presentation: .named)))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(width: 90, alignment: .trailing)
                             }
                             .contentShape(Rectangle())
                         }

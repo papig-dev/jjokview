@@ -48,6 +48,13 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 - 파일을 옮기거나 이름을 바꿔도 유지됩니다. 파일 경로가 아니라 파일 내용으로 알아봅니다.
 - 북마크한 쪽은 쪽 막대에 표시됩니다.
 - 마지막으로 읽은 곳부터 이어 봅니다.
+- 같은 시리즈에 내용이 똑같은 파일(예: 18권 파일이 사실은 17권)이 있으면 열 때 알려줍니다.
+
+**대사 검색(⌘F)**
+- 말풍선 대사로 쪽을 찾습니다. 사이드바 "검색"에 말을 넣으면 그 말이 나오는 쪽이 썸네일과 대사 한 줄로 뜨고, 누르면 그 쪽으로 갑니다.
+- 책을 열면 맥에 내장된 글자 인식으로 쪽 글자를 백그라운드에서 차례로 읽습니다(만화 한 권 약 30초). 다음부터는 바로 검색됩니다.
+- 결과를 눌러 간 쪽에서는 찾은 줄을 노란 상자로 잠깐 보여줍니다.
+- 띄어쓰기는 무시하고, 네 글자 이상이면 한 글자가 잘못 읽힌 것도 찾습니다(맨 아래에 "비슷함"으로). 크게 그린 효과음이나 세로 글씨는 놓칠 수 있습니다.
 
 **자동 넘기기(P)**
 - 쪽 보기: 2·5·10초마다 한 쪽씩
@@ -72,6 +79,7 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 | 북마크 추가·삭제 / 목록 | B, ⌘D / F3, ⌘⌥B |
 | 자동 넘기기 / 느리게 / 빠르게 | P / `,` / `.` |
 | 선명도 바꾸기 | E |
+| 대사 검색 | ⌘F |
 | 전체 화면 | F, Return, ⌃⌘F |
 
 전체 목록은 도움말 → 키보드 단축키(⌘/)에서 볼 수 있습니다.
@@ -87,6 +95,8 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 - AI 업스케일을 처음 켜면 macOS가 시스템 AI 모델을 내려받습니다.
 - 샌드박스 앱이라, 사용자가 연 파일과 폴더만 읽기 전용으로 접근합니다.
 - 북마크와 읽은 위치는 이 맥 안에만 저장됩니다.
+- 대사 검색용 글자 인식은 맥 안에서만 하고, 읽은 글자는 앱 캐시 폴더에만 저장합니다. 암호로 연 책의 글자는 저장하지 않습니다.
+  설정 → 대사 검색에서 끌 수 있고, 끄면 저장해 둔 글자도 지웁니다.
 
 ## 빌드
 
@@ -154,6 +164,13 @@ Each mode has its own strength setting, from 0 to 100%, in Settings.
 - Bookmarks survive moving or renaming files, because books are identified by their content, not their path.
 - Bookmarked pages are marked on the page slider.
 - Resume where you left off.
+- If a series folder contains the same file twice (say, volume 18 is really a copy of volume 17), you're told when you open it.
+
+**Dialogue search (⌘F)**
+- Find pages by the words in speech bubbles. Type in the sidebar's Search tab to see each matching page with a thumbnail and the line, then click to go there.
+- When you open a book, its pages are read in the background with the Mac's built-in text recognition (about 30 seconds for a manga volume). After that, searches are instant.
+- On the page you jump to, the matching line is briefly outlined in yellow.
+- Spacing is ignored, and for four or more letters a single misread letter is tolerated (listed last as "similar"). Large sound effects and vertical text may be missed.
 
 **Auto advance (P)**
 - Page views turn every 2, 5, or 10 seconds.
@@ -170,6 +187,8 @@ Each mode has its own strength setting, from 0 to 100%, in Settings.
 - macOS downloads its system AI model the first time you use AI Upscale.
 - It is sandboxed and reads only the files and folders you open.
 - Bookmarks and reading positions stay on your Mac.
+- Text recognition for dialogue search runs on your Mac, and the recognized text is kept only in the app's cache folder. Text from books opened with a password is never saved.
+  Turn it off in Settings → Dialogue Search; turning it off also deletes the saved text.
 
 **Build:** see [빌드](#빌드) above.
 The commands are the same. `CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=` builds with ad-hoc signing, with no Apple developer account needed.

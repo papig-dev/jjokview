@@ -260,7 +260,8 @@ enum BookLoader {
     }
 
     private static func listFolder(_ url: URL) throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey],
+        // 크기는 같은 파일 권 찾기(`sameFileVolumes`)가 쓴다. 미리 읽어 두면 권마다 따로 stat하지 않는다.
+        try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey],
                                                     options: [.skipsHiddenFiles])
     }
 
@@ -338,7 +339,7 @@ enum BookLoader {
             if entry.isEncrypted {
                 // 암호 걸린 바깥 zip: 권 zip 하나를 libarchive로 풀어 메모리에서 연다.
                 let outerKey = "z:" + (try cache.fingerprint(outerURL))
-                guard let d = try decryptor(for: outer, url: outerURL, fingerprint: outerKey, cache: cache),
+                guard let d = try decryptor(for: outer, url: outerURL, fingerprint: outerKey, cache: cache, force: true),
                       let li = d.libIndex(ofZipEntry: j) else { throw ZipArchive.ZipError.encrypted }
                 source = DataByteSource(data: try d.reader.data(at: li))
             } else {
@@ -348,7 +349,7 @@ enum BookLoader {
             let inner = try ZipArchive(source: source)
             let fp = try cache.fingerprint(outerURL) + "/" + Hashing.hex(entry.rawName, length: 16)
             return try zipBook(inner, volume: volume, fingerprint: "n:" + fp, seriesKey: "o:" + (try cache.fingerprint(outerURL)),
-                               prefix: nil, override: override)
+                               prefix: nil, override: override, encryptedSource: entry.isEncrypted)
 
         case .archiveFolder(let outerURL, let prefix):
             let fp = try cache.fingerprint(outerURL)
@@ -360,10 +361,13 @@ enum BookLoader {
     }
 
     /// 암호 걸린 이미지 엔트리가 있으면 libarchive로 풀 준비를 한다(암호가 없거나 틀리면 ArchivePasswordError). 없으면 nil.
-    private static func decryptor(for z: ZipArchive, url: URL, fingerprint: String, cache: ArchiveCache) throws -> ZipDecryptor? {
+    /// - Parameter force: 이미지가 아니라 권 zip이 암호인 묶음(`.nested`). 그림이 하나도 없는 암호 묶음은 0.2.2까지
+    ///   이 조건에 안 걸려 암호를 묻지도 않고 열리지 않았다.
+    private static func decryptor(for z: ZipArchive, url: URL, fingerprint: String, cache: ArchiveCache,
+                                  force: Bool = false) throws -> ZipDecryptor? {
         // 그림 쪽이 암호일 때만 암호를 묻는다. 그림은 그대로이고 메모(txt) 하나만 암호인 CBZ는 0.2.0처럼 그냥 연다.
         let enc = FilenameDecoder.detect(z.entries.map(rawName))
-        guard z.entries.contains(where: {
+        guard force || z.entries.contains(where: {
             $0.isEncrypted && !$0.isDirectory && ImageFiles.isImage(FilenameDecoder.decode(rawName($0), using: enc))
         }) else { return nil }
         let reader = try cache.encryptedZip(url, key: fingerprint.replacingOccurrences(of: ":", with: "_"), passwordKey: fingerprint)
@@ -371,7 +375,8 @@ enum BookLoader {
     }
 
     private static func zipBook(_ z: ZipArchive, volume: VolumeRef, fingerprint: String, seriesKey: String,
-                                prefix: String?, override: NameEncoding, decryptor: ZipDecryptor? = nil) throws -> Book {
+                                prefix: String?, override: NameEncoding, decryptor: ZipDecryptor? = nil,
+                                encryptedSource: Bool = false) throws -> Book {
         let raws = z.entries.map(rawName)
         let detected = FilenameDecoder.detect(raws)
         let enc = override == .automatic ? detected : override
@@ -397,7 +402,8 @@ enum BookLoader {
         guard !pages.isEmpty else { throw BookLoaderError.noImages }
         let ambiguous = raws.contains { !$0.utf8Flag && $0.unicodeName == nil && !FilenameDecoder.isASCII($0.bytes) }
         return Book(volume: volume, title: volume.title, fingerprint: fingerprint, seriesKey: seriesKey,
-                    pages: pages, detectedEncoding: detected, usedEncoding: enc, recovered: z.recovered, hasAmbiguousNames: ambiguous)
+                    pages: pages, detectedEncoding: detected, usedEncoding: enc, recovered: z.recovered, hasAmbiguousNames: ambiguous,
+                    encryptedSource: encryptedSource)
     }
 
     private static func libarchiveBook(_ url: URL, parts: [URL]? = nil, volume: VolumeRef, fingerprint: String, seriesKey: String,

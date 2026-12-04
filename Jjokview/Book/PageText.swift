@@ -1,0 +1,243 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import Vision
+
+/// 쪽 글자(말풍선 대사) 인식과 검색. 인식은 기기 안의 Vision 글자 인식만 쓴다(네트워크 없음).
+///
+/// 2026-12 실측(만화 한 권 170여 쪽, 쪽당 약 480×680): 한국어 말풍선은 대부분 맞게 읽고 가끔 한두 글자가 틀린다.
+/// 크게 그린 효과음·세로쓰기는 잘 못 읽는다. 권 하나 약 30초(.accurate). 내장 언어 모델로 줄거리를 묻는 건
+/// 같은 실험에서 답을 지어내 넣지 않았다 — 여기서는 찾은 글자를 그대로 보여주기만 한다.
+enum PageText {
+    /// 인식한 한 줄과 쪽 안의 위치(이미지 기준 0~1, 왼쪽 위가 원점). 위치는 검색 결과로 간 쪽에서 그 줄을 강조할 때 쓴다.
+    struct Line: Codable, Equatable {
+        var text: String
+        var box: CGRect
+
+        init(_ text: String, box: CGRect = .zero) {
+            self.text = text
+            self.box = box
+        }
+
+        private enum CodingKeys: String, CodingKey { case t, b }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            text = try c.decode(String.self, forKey: .t)
+            let b = (try? c.decode([Double].self, forKey: .b)) ?? []
+            box = b.count == 4 ? CGRect(x: b[0], y: b[1], width: b[2], height: b[3]) : .zero
+        }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(text, forKey: .t)
+            // 소수 넷째 자리면 2000px 쪽에서 0.2px. 파일이 작아진다.
+            try c.encode([box.minX, box.minY, box.width, box.height].map { ($0 * 10_000).rounded() / 10_000 }, forKey: .b)
+        }
+    }
+
+    /// 인식 언어. 맥 언어가 한·일·중이면 그 언어(+영어)로, 아니면 영어 + 언어 자동 감지(`run`).
+    /// 영어만 주면 한글 쪽을 하나도 못 읽고, 자동 감지는 정확도는 같지만 두 배 느렸다(170여 쪽 27초 → 60초, 실측).
+    static var languages: [String] {
+        switch Locale.preferredLanguages.first?.prefix(2) {
+        case "ko": return ["ko-KR", "en-US"]
+        case "ja": return ["ja-JP", "en-US"]
+        case "zh": return ["zh-Hans", "zh-Hant", "en-US"]
+        default: return ["en-US"]
+        }
+    }
+
+    /// 한 쪽의 글자 줄. 이미지를 못 풀면 nil. `isCancelled`는 띠마다 확인한다(긴 웹툰 조각 하나가 수십 번 인식된다).
+    static func lines(of page: Page, languages: [String] = PageText.languages,
+                      isCancelled: () -> Bool = { false }) -> [Line]? {
+        if let rendered = try? page.renderedImage(maxPixel: 2400) {
+            return recognize(rendered, languages: languages, isCancelled: isCancelled)
+        }
+        guard let data = try? page.data(), let image = decode(data) else { return nil }
+        return recognize(image, languages: languages, isCancelled: isCancelled)
+    }
+
+    /// 인식에 넘기는 이미지 상한. 2000×100000 웹툰 조각을 그대로 풀면 400MB가 넘었다.
+    static let maxPixels = 40_000_000
+
+    /// 인식용으로 푼다. 짧은 변 2000px까지(긴 웹툰 조각은 긴 변으로 줄이면 글자가 뭉개진다), 전체 `maxPixels`까지.
+    static func decode(_ data: Data) -> CGImage? {
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0 else { return nil }
+        let short = Double(min(w, h)), long = Double(max(w, h))
+        var scale = min(1, 2000 / short)
+        scale = min(scale, (Double(maxPixels) / (Double(w) * Double(h))).squareRoot())
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, Int(long * scale)),
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+
+    /// 글자 줄을 위에서 아래로. 세로로 긴 이미지(웹툰 조각)는 폭의 2배 높이로 잘라 겹치게 읽는다
+    /// (600×9000을 통째로 넘기면 Vision이 줄여서 보느라 한 줄도 못 읽었다 — 실측).
+    static func recognize(_ image: CGImage, languages: [String] = PageText.languages,
+                          isCancelled: () -> Bool = { false }) -> [Line] {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0 else { return [] }
+        let tile = w * 2
+        guard h > tile + tile / 4 else { return run(image, languages) }
+        var out: [Line] = []
+        var y = 0
+        while !isCancelled() {
+            let band = min(tile, h - y)
+            if let part = image.cropping(to: CGRect(x: 0, y: y, width: w, height: band)) {
+                for var line in run(part, languages) where !out.suffix(8).contains(where: { $0.text == line.text }) {
+                    // 띠 안의 위치를 쪽 전체 기준으로 옮긴다(겹친 띠에서 같은 줄이 두 번 나오면 앞의 것을 둔다).
+                    line.box = CGRect(x: line.box.minX, y: (Double(y) + line.box.minY * Double(band)) / Double(h),
+                                      width: line.box.width, height: line.box.height * Double(band) / Double(h))
+                    out.append(line)
+                }
+            }
+            if y + tile >= h { break }
+            y += tile - w / 4
+        }
+        return out
+    }
+
+    private static func run(_ image: CGImage, _ languages: [String]) -> [Line] {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = languages
+        request.automaticallyDetectsLanguage = languages.first == "en-US"   // 한·일·중 맥이 아니면(다른 언어 만화일 수 있다)
+        request.usesLanguageCorrection = true
+        do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { return [] }
+        return (request.results ?? []).compactMap { o in
+            guard let c = o.topCandidates(1).first, c.confidence > 0.3 else { return nil }
+            // Vision은 왼쪽 아래가 원점이다.
+            let b = o.boundingBox
+            return Line(c.string.precomposedStringWithCanonicalMapping,
+                        box: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height))
+        }
+    }
+
+    // MARK: - 검색
+
+    struct Hit: Equatable, Identifiable {
+        let page: Int
+        /// 찾은 말 앞뒤 몇 글자.
+        let snippet: String
+        /// `snippet` 안에서 찾은 부분(Character 단위).
+        let highlight: Range<Int>
+        /// 글자 하나가 다른 채로 찾은 것인지(인식 오타 보완).
+        let approximate: Bool
+        /// 찾은 말이 걸친 줄들의 위치(쪽 기준 0~1, 왼쪽 위 원점).
+        let boxes: [CGRect]
+        var id: Int { page }
+    }
+
+    /// 쪽마다 처음 찾은 곳 하나. 띄어쓰기·문장부호·대소문자는 무시한다(말풍선은 줄이 바뀌어 띄어쓰기가 제각각이다).
+    /// 네 글자 이상이면 한 글자가 틀린 것도 찾는다(세 글자는 "그래서"→"그래도"처럼 엉뚱한 말이 걸렸다).
+    /// 정확히 찾은 쪽을 먼저, 한 글자 다른 쪽을 뒤에 둔다.
+    static func search(_ query: String, in pages: [[Line]?]) -> [Hit] {
+        let q = fold(query).map(\.char)
+        guard !q.isEmpty else { return [] }
+        var exact: [Hit] = [], similar: [Hit] = []
+        for (page, lines) in pages.enumerated() {
+            guard let lines, !lines.isEmpty else { continue }
+            let texts = lines.map { Array($0.text.precomposedStringWithCanonicalMapping) }
+            var text: [Character] = []
+            var starts: [Int] = []
+            for (i, t) in texts.enumerated() {
+                if i > 0 { text.append(" ") }
+                starts.append(text.count)
+                text.append(contentsOf: t)
+            }
+            let folded = fold(text)
+            guard let (start, mismatches) = find(q, in: folded.map(\.char)) else { continue }
+            let from = folded[start].offset, to = folded[start + q.count - 1].offset + 1
+            let lo = max(0, from - 16), hi = min(text.count, to + 28)
+            let lead = lo > 0 ? "…" : ""
+            let snippet = lead + String(text[lo..<hi]) + (hi < text.count ? "…" : "")
+            let boxes = lines.indices.filter { i in
+                starts[i] < to && starts[i] + texts[i].count > from
+            }.map { lines[$0].box }.filter { $0.width > 0 && $0.height > 0 }
+            let hit = Hit(page: page, snippet: snippet, highlight: (from - lo + lead.count)..<(to - lo + lead.count),
+                          approximate: mismatches > 0, boxes: boxes)
+            if mismatches > 0 { similar.append(hit) } else { exact.append(hit) }
+        }
+        return exact + similar
+    }
+
+    /// 글자·숫자만 남기고 소문자로. 원래 위치(`offset`)를 함께 둔다.
+    private static func fold(_ s: String) -> [(char: Character, offset: Int)] {
+        fold(Array(s.precomposedStringWithCanonicalMapping))
+    }
+
+    private static func fold(_ chars: [Character]) -> [(char: Character, offset: Int)] {
+        var out: [(Character, Int)] = []
+        for (i, c) in chars.enumerated() where c.isLetter || c.isNumber {
+            out.append((String(c).lowercased().first ?? c, i))
+        }
+        return out
+    }
+
+    /// 정확히 같은 곳을 먼저, 없으면(네 글자 이상일 때) 한 글자만 다른 곳.
+    private static func find(_ q: [Character], in s: [Character]) -> (Int, Int)? {
+        guard s.count >= q.count else { return nil }
+        var approx: Int?
+        for i in 0...(s.count - q.count) {
+            var miss = 0
+            for k in q.indices where s[i + k] != q[k] {
+                miss += 1
+                if miss > 1 { break }
+            }
+            if miss == 0 { return (i, 0) }
+            if miss == 1, q.count >= 4, approx == nil { approx = i }
+        }
+        return approx.map { ($0, 1) }
+    }
+}
+
+/// 인식 결과 보관(앱 캐시 폴더, 권마다 JSON 하나). 키는 책 지문, 안은 쪽 ID별이라 파일명 인코딩을 바꿔도 다시 읽지 않는다.
+/// 암호로 푼 책은 쓰지 않는다(풀린 내용을 디스크에 남기지 않는 규칙). 설정에서 끄면 모두 지운다.
+enum PageTextCache {
+    private struct File: Codable {
+        var version: Int
+        var languages: [String]
+        var pages: [String: [PageText.Line]]
+    }
+    /// 2: 줄 위치 추가.
+    private static let version = 2
+
+    static var directory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("PageText", isDirectory: true)
+    }
+
+    private static func url(_ key: String) -> URL {
+        directory.appendingPathComponent(Hashing.hex(Data(key.utf8)) + ".json")
+    }
+
+    /// 쪽 ID → 글자 줄. 버전·언어가 다르면 버린다.
+    static func load(_ key: String, languages: [String]) -> [String: [PageText.Line]] {
+        guard let data = try? Data(contentsOf: url(key)),
+              let f = try? JSONDecoder().decode(File.self, from: data),
+              f.version == version, f.languages == languages else { return [:] }
+        return f.pages
+    }
+
+    static func remove(_ key: String) { try? FileManager.default.removeItem(at: url(key)) }
+
+    static func removeAll() { try? FileManager.default.removeItem(at: directory) }
+
+    static func save(_ key: String, languages: [String], pages: [String: [PageText.Line]]) {
+        guard let data = try? JSONEncoder().encode(File(version: version, languages: languages, pages: pages)) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: url(key), options: .atomic)
+    }
+}
+
+/// 대사 검색용 글자 인식 켜기(앱 전체, 기본 켬).
+enum PageTextPreferences {
+    static let key = "textSearch.enabled"
+    static let didChange = Notification.Name("PageTextPreferencesDidChange")
+    static var enabled: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
+}

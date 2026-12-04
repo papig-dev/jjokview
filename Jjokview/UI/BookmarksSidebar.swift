@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 사이드바: 북마크 / 쪽 목록(썸네일) 탭.
+/// 사이드바: 북마크 / 쪽 목록(썸네일) / 대사 검색 탭.
 /// 북마크는 꿀뷰처럼 추가한 순서대로 쭉 보이고, 클릭하면 그 쪽으로 가고, 하나씩 지우거나 전체 삭제할 수 있다.
 struct BookmarksSidebar: View {
     @ObservedObject var controller: ReaderController
@@ -15,9 +15,11 @@ struct BookmarksSidebar: View {
         VStack(spacing: 0) {
             if let book = controller.book {
                 header(book)
+                // 아이콘 탭: 글자로 셋을 두면 영어("Bookmarks / Page List / Search")가 최소 폭 220pt에서 잘렸다(238pt 필요).
                 Picker(selection: $tab) {
-                    Text("Bookmarks").tag("bookmarks")
-                    Text("Page List").tag("pages")
+                    Label("Bookmarks", systemImage: "bookmark").labelStyle(.iconOnly).help(Text("Bookmarks")).tag("bookmarks")
+                    Label("Page List", systemImage: "square.grid.2x2").labelStyle(.iconOnly).help(Text("Page List")).tag("pages")
+                    Label("Search", systemImage: "magnifyingglass").labelStyle(.iconOnly).help(Text("Search (⌘F)")).tag("search")
                 } label: { EmptyView() }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -26,6 +28,8 @@ struct BookmarksSidebar: View {
                 Divider()
                 if tab == "pages" {
                     PageGrid(controller: controller, book: book)
+                } else if tab == "search" {
+                    TextSearchView(controller: controller, index: controller.pageText, book: book)
                 } else {
                     if controller.bookmarks.isEmpty {
                         empty

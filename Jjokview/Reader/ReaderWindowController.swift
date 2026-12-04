@@ -103,6 +103,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         // 자동 넘기기를 끄지 않으면 디스플레이 링크가 창을 붙잡고, 화면 잠자기 방지도 앱을 끌 때까지 남는다.
         controller.setAutoPlay(false)
         reader.stopAutoPlayTimers()
+        controller.pageText.stop()
         Self.all.removeAll { $0 === self }
         ReaderController.releaseAIIfUnused()
     }
@@ -122,6 +123,13 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
     func showSidebar() {
         UserDefaults.standard.set("bookmarks", forKey: "sidebar.tab")
         if sidebarItem.isCollapsed { sidebarItem.animator().isCollapsed = false }
+    }
+
+    /// 편집 > 찾기(⌘F): 사이드바 검색 탭을 열고 검색 칸에 포커스.
+    @objc func findText(_ sender: Any?) {
+        UserDefaults.standard.set("search", forKey: "sidebar.tab")
+        if sidebarItem.isCollapsed { sidebarItem.animator().isCollapsed = false }
+        controller.wantsSearchFocus = true
     }
 
     // MARK: - 툴바
@@ -431,7 +439,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         }
         if item.action == #selector(deleteAllBookmarks(_:)) { return !c.bookmarks.isEmpty }
         if item.action == #selector(allowFolderAccess(_:)) { return c.hasBook }
-        if item.action == #selector(copy(_:)) || item.action == #selector(showInFinder(_:)) { return c.hasBook }
+        if item.action == #selector(copy(_:)) || item.action == #selector(showInFinder(_:)) || item.action == #selector(findText(_:)) { return c.hasBook }
         guard let action = item.representedObject as? KeyAction else { return true }
         let s = c.settings
         switch action {

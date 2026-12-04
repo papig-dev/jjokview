@@ -30,6 +30,7 @@ struct GeneralSettings: View {
     @AppStorage(AppPreferences.splitSpreadsKey) private var splitSpreads = true
     @AppStorage(UpdateChecker.autoKey) private var autoUpdate = true
     @AppStorage(ReaderBackground.key) private var background = ReaderBackground.black.rawValue
+    @AppStorage(PageTextPreferences.key) private var textSearch = true
 
     var body: some View {
         Form {
@@ -75,6 +76,15 @@ struct GeneralSettings: View {
                     Text("Don’t turn pages").tag(ClickMode.off.rawValue)
                 }
                 Text("Drag to move a zoomed page. In right-to-left books the left side is next; in vertical view, the lower half scrolls down.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle("Recognize page text for Dialogue Search (⌘F)", isOn: $textSearch)
+                    .onChange(of: textSearch) { _, _ in NotificationCenter.default.post(name: PageTextPreferences.didChange, object: nil) }
+            } header: {
+                Text("Dialogue Search")
+            } footer: {
+                Text("When you open a book, its pages are read in advance with the Mac’s built-in text recognition. Nothing is sent off your Mac, and text from books opened with a password is not saved. Turning this off deletes the saved text.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Keyboard") {

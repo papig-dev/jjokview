@@ -219,9 +219,23 @@ final class Book {
     let hasAmbiguousNames: Bool
     /// 이미지·크기 캐시 키. 인코딩을 바꾸면 정렬이 달라져 쪽 번호가 다른 이미지를 가리키므로 인코딩까지 넣는다.
     var cacheKey: String { fingerprint + "@" + usedEncoding.rawValue }
+    /// 바깥을 암호로 풀어 메모리에서 연 책(암호 묶음 zip 안의 권 zip). 쪽 참조는 평범한 `.zip`이라 따로 표시한다.
+    let encryptedSource: Bool
+    /// 암호로 푼 쪽이 있는 책인지. 풀린 내용(쪽 글자 인식 결과 등)을 디스크에 남기지 않는 판단에 쓴다.
+    var isEncrypted: Bool {
+        encryptedSource || pages.contains { p in
+            switch p.ref {
+            case .unrar: return true   // unrar는 암호 RAR만 연다
+            case .libarchive(let r, _): return r.isEncrypted
+            case .pdf(let s, _): return s.isPasswordProtected
+            default: return false
+            }
+        }
+    }
 
     init(volume: VolumeRef, title: String, fingerprint: String, seriesKey: String, pages: [Page],
-         detectedEncoding: NameEncoding, usedEncoding: NameEncoding, recovered: Bool, hasAmbiguousNames: Bool) {
+         detectedEncoding: NameEncoding, usedEncoding: NameEncoding, recovered: Bool, hasAmbiguousNames: Bool,
+         encryptedSource: Bool = false) {
         self.volume = volume
         self.title = title
         self.fingerprint = fingerprint
@@ -231,5 +245,6 @@ final class Book {
         self.usedEncoding = usedEncoding
         self.recovered = recovered
         self.hasAmbiguousNames = hasAmbiguousNames
+        self.encryptedSource = encryptedSource
     }
 }

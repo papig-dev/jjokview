@@ -44,6 +44,8 @@ final class PDFSource {
     private(set) var drawCount = 0
     /// 그리기용 문서를 열 때 쓸 암호(빈 문자열 = 권한 암호만 있음). 메모리에만 있다.
     private let unlockPassword: String?
+    /// 열람 암호로 연 PDF인지(권한만 걸려 빈 암호로 풀린 PDF는 아님).
+    var isPasswordProtected: Bool { !(unlockPassword ?? "").isEmpty }
     private var plans: [Int: Plan] = [:]
     /// 렌더링한 쪽은 비싸다. 최근 몇 장은 들고 있는다(같은 쪽을 크기만 달리 다시 요청할 때).
     private var rendered: [(Int, Data)] = []

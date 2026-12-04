@@ -28,6 +28,19 @@ final class ReaderController: ObservableObject {
     private var pendingAnchor: PageAnchor?
 
     let pipeline = ImagePipeline()
+    /// 대사 검색용 글자 인식(지금 권).
+    let pageText = PageTextIndexer()
+    /// 검색 칸에 포커스를 달라는 요청(⌘F). 검색 칸이 포커스를 잡으면 끈다.
+    /// 요청 없이는 잡지 않는다 — 검색 탭이 열린 채 책을 열 때 칸이 키보드를 가져가면 방향키·스페이스로 못 넘긴다.
+    @Published var wantsSearchFocus = false
+    /// 사이드바 대사 검색어. 권을 넘겨도 유지한다(같은 말을 다음 권에서도 찾게).
+    @Published var searchQuery = ""
+    /// 검색 결과로 간 쪽에서 잠깐 강조할 줄(몇 초 뒤 nil).
+    @Published private(set) var searchHighlight: SearchHighlight?
+    private var highlightWork: DispatchWorkItem?
+    private static var highlightCounter = 0
+    /// 이번 실행에서 "같은 파일" 안내를 이미 띄운 권(열 때마다 뜨지 않게).
+    private static var sameFileNoticeShown: Set<String> = []
     let cache = ArchiveCache()
     let store = LibraryStore.shared
     weak var window: NSWindow?
@@ -62,6 +75,14 @@ final class ReaderController: ObservableObject {
             self.onDisplayChange?()
             self.objectWillChange.send()
         }
+        // 설정에서 대사 검색 글자 인식을 켜고 끄면 지금 권부터 따른다.
+        NotificationCenter.default.addObserver(forName: PageTextPreferences.didChange, object: nil, queue: .main) { [weak self] _ in
+            guard let self, let book = self.book else { return }
+            if PageTextPreferences.enabled { self.pageText.start(book, from: self.currentPage) } else {
+                self.pageText.stop()
+                PageTextCache.removeAll()   // 끄면 저장해 둔 글자도 지운다
+            }
+        }
         // RAR/7z는 풀어야 크기를 알 수 있다. 새로 알게 되면 (몰아서) 다시 배치한다.
         pipeline.onSizeLearned = { [weak self] key in
             guard let self, self.book?.cacheKey == key else { return }
@@ -79,6 +100,7 @@ final class ReaderController: ObservableObject {
     deinit {
         if let u = accessedURL { AccessBroker.shared.end(u) }
         if let noSleep { ProcessInfo.processInfo.endActivity(noSleep) }
+        pageText.cancel()   // deinit은 백그라운드일 수 있다(@Published는 건드리지 않는다)
     }
 
     var hasBook: Bool { book != nil }
@@ -248,7 +270,7 @@ final class ReaderController: ObservableObject {
         store.touch(book: book, location: location)
         window?.title = book.title
         window?.representedURL = book.volume.fileURL
-        if let rootURL { NSDocumentController.shared.noteNewRecentDocumentURL(rootURL) }
+        if let rootURL, LibraryStore.debugScratchURL == nil { NSDocumentController.shared.noteNewRecentDocumentURL(rootURL) }
 
         let rec = store.record(for: book)
         var start = anchor ?? rec.position
@@ -264,7 +286,7 @@ final class ReaderController: ObservableObject {
         var notes: [String] = []
         if book.recovered { notes.append(String(localized: "This archive was damaged. Recovered pages are shown.")) }
         // 같은 권을 두 번 받은 파일(17권 = 18권). 진짜 그 권은 빠져 있고, 읽던 위치·북마크도 둘이 함께 쓴다.
-        if !sameFile.isEmpty {
+        if !sameFile.isEmpty, Self.sameFileNoticeShown.insert(book.fingerprint).inserted {
             let names = sameFile.map { "“\($0)”" }.joined(separator: ", ")
             notes.append(String(localized: "This file is identical to \(names). The same volume may have been downloaded twice."))
         }
@@ -273,8 +295,11 @@ final class ReaderController: ObservableObject {
         } else if shelf.needsFolderAccess != nil, shelf.volumes.count == 1 {
             notes.append(String(localized: "To use [ and ] for other volumes in this folder, press ] to allow folder access"))
         }
-        if !notes.isEmpty { showToast(notes.joined(separator: "\n"), seconds: notes.count > 1 || !sameFile.isEmpty ? 4.5 : 2.5) }
+        let long = notes.contains { $0.count > 60 }
+        if !notes.isEmpty { showToast(notes.joined(separator: "\n"), seconds: long ? 6.5 : notes.count > 1 ? 4.5 : 2.5) }
         measureSizes(book)
+        if pageText.total != book.pages.count || lastIndexedKey != book.cacheKey { pageText.start(book, from: currentPage) }
+        lastIndexedKey = book.cacheKey
     }
 
     /// 앞쪽 몇 장의 세로/가로 비율 중앙값으로 웹툰인지 본다. 첫 장은 가로로 긴 제목 띠인 경우가 있어
@@ -372,6 +397,33 @@ final class ReaderController: ObservableObject {
         viewIndex = min(max(v, 0), layout.views.count - 1)
         savePosition()
         onDisplayChange?()
+    }
+
+    private var lastIndexedKey: String?
+
+    /// 대사 검색 결과로 간다. 찾은 줄을 잠깐 강조하고, 세로 보기의 긴 조각이면 그 줄이 보이게 내려간다.
+    func showSearchHit(_ hit: PageText.Hit) {
+        guard let book, book.pages.indices.contains(hit.page) else { return }
+        Self.highlightCounter += 1
+        searchHighlight = hit.boxes.isEmpty ? nil
+            : SearchHighlight(id: Self.highlightCounter, bookKey: book.cacheKey, page: hit.page, boxes: hit.boxes)
+        let top = hit.boxes.map(\.minY).min() ?? 0
+        let size = pipeline.knownSize(book: book, page: hit.page)
+        let tall = size.map { $0.height > $0.width * 2 } ?? false
+        if settings.layout == .vertical, tall, top > 0.1 {
+            // 화면 위쪽에 약간 여유를 두고 그 줄이 오게(쪽 높이 기준 비율).
+            verticalAnchor = (hit.page, max(0, top - 0.03))
+            verticalAtEnd = false
+            pendingAnchor = nil
+            savePosition()
+            onDisplayChange?()
+        } else {
+            goToPage(hit.page)
+        }
+        highlightWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.searchHighlight = nil }
+        highlightWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + SearchHighlight.duration + 0.3, execute: work)
     }
 
     func goToPage(_ page: Int) {

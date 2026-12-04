@@ -51,6 +51,7 @@
   권 목록엔 첫 조각(.zip 분할은 .zip)만 보이고 뒤 조각을 열면 첫 조각으로 연다. libarchive `archive_read_open_filenames`로 이어 읽음
   (시스템 3.7.4로 RAR4·RAR5 분할, 7z·zip 바이트 분할, zip .z01 분할 실측 확인). partN 이름이어도 RAR 헤더가 분할이 아니면 따로 권.
   빠진 조각은 이름 번호 구멍 + RAR 끝 블록(다음 조각 있음)·7z 서명 헤더(전체 크기)로 찾아 이름으로 알린다. 폴더를 못 읽으면 폴더 권한 요청 후 다시 연다.
+- 암호 묶음 zip(권 zip만 든 것)은 `decryptor(force:)`로 연다 — 0.2.2까지 "그림이 암호일 때만" 조건 때문에 암호를 묻지도 않고 못 열었다.
 - 암호: ZIP(ZipCrypto·AES)만 libarchive `archive_read_add_passphrase`로 푼다. 목록·이름은 우리 ZIP 파서, 데이터만 libarchive(`ZipDecryptor`가 이름 바이트로 짝).
   풀린 내용은 디스크 캐시에 쓰지 않는다(쪽마다 열어 그 엔트리만). 암호는 메모리(`ArchivePasswords`)에만, 이번 실행에서 맞은 암호를 다음 권에 먼저 시도.
   7z 암호는 3.7.4가 못 푼다(실측) → `ArchivePasswordError.unsupported`. 입력 창·폴더 권한은 `UI/ArchivePrompt.swift`, `showError(_:retry:)`로 다시 연다.
@@ -99,6 +100,19 @@
 - 마우스(`Reader/ReaderMouse.swift`): 한 번 클릭 = 넘김(`ClickMode` sides 기본: RTL은 왼쪽이 다음, 세로는 아래 절반이 한 화면 아래 /
   buttons: 꿀뷰식 왼쪽 다음·오른쪽 이전 / off), 끌기 = 팬. 두 번 클릭 확대는 없앴다(첫 클릭에 넘어감).
   **NSClipView는 클릭을 스크롤 뷰로 넘기지 않는다** → `CenteringClipView`가 mouseDown/rightMouseDown을 전달(안 하면 쪽 바깥 빈 곳 클릭이 무시됨).
+- 대사 검색(`Book/PageText.swift` 인식·검색·캐시, `Reader/PageTextIndexer.swift`, `UI/TextSearchView.swift`, 편집 > 대사 찾기 ⌘F):
+  Vision `.accurate` OCR을 권을 열고 1.5초 뒤 .utility로 지금 쪽부터 끝까지, 그다음 처음부터. 만화 170여 쪽 약 27초, 검색 2ms.
+  언어: 맥이 한·일·중이면 그 언어+영어, 아니면 영어+자동 감지(영어만이면 한글을 하나도 못 읽음, 자동 감지는 2배 느림).
+  인식 이미지는 짧은 변 2000px·전체 40MP까지, 띠마다 취소 확인. 줄마다 위치(0~1, 왼쪽 위 원점)를 저장해
+  결과를 누르면 그 줄에 노란 상자를 3초 띄운다(`Reader/SearchHighlight.swift`, 쪽 레이어의 하위 레이어, 반쪽은 좌표 변환).
+  세로로 긴 조각은 폭×2 높이 띠로 잘라 읽는다(600×9000을 통째로 넘기면 Vision이 아무것도 못 읽음 — 실측).
+  결과는 Caches/PageText/<지문 해시>.json(쪽 ID별, 인코딩을 바꿔도 다시 안 읽음). 설정에서 끄면 폴더째 지운다.
+  **암호 책(`Book.isEncrypted`)은 디스크에 안 쓴다.** 암호 묶음 zip 안의 권은 쪽 참조가 평범한 `.zip`이라
+  `Book.encryptedSource`로 따로 표시한다(0.2.3 점검에서 발견: 표지가 든 암호 묶음이면 대사가 평문 캐시로 저장됐다).
+  검색은 글자·숫자만 비교(띄어쓰기·문장부호 무시), 4글자 이상만 한 글자 다름 허용("비슷함", 정확한 결과 뒤에).
+  검색 칸은 ⌘F 요청(`wantsSearchFocus`) 때만 포커스를 잡는다(검색 탭이 열린 채 책을 열면 방향키를 빼앗았다).
+  내장 언어 모델(Foundation Models)로 줄거리 질문은 넣지 않았다: 2026-12 실험에서 쪽 그림만 주면 대사를 지어내고,
+  OCR 요약 경로도 오답, 싸움 장면은 안전 필터에 막혔다. 찾은 글자를 그대로 보여주는 것까지만.
 - 같은 파일 권(`BookLoader.sameFileVolumes`): 열 때 시리즈에서 크기가 같은 압축 파일만 지문을 비교해, 같으면 토스트로 알린다
   (18권 파일이 17권과 바이트까지 같은 경우). 책 ID가 내용 지문이라 둘은 읽던 위치·북마크를 함께 쓴다. 폴더·묶음 압축 안 권은 대상 아님.
 - 이어보기·최근 메뉴는 `displayTitle`(확장자 없음) + `seriesName`(폴더/묶음 압축 이름)으로 같은 이름 권을 구분. 창 부제목 = 시리즈 · n / N.
@@ -113,6 +127,10 @@
 `open --env JJOKVIEW_SCRIPT="wait:3;do:layoutDouble;snap:a;page:10;quit" -a build/dd/Build/Products/Debug/Jjokview.app <파일>`
 - 스냅샷·상태는 `~/Library/Containers/dev.papig.jjokview/Data/tmp/snapshots/`(`state.txt`에 쪽·설정·토스트, `timings.txt`에 보정 시간·업데이트 확인 결과)
 - 업데이트 알림 확인: `--env JJOKVIEW_UPDATE_URL=<다른 저장소의 releases/latest>`(Debug 전용)
+- **실제 기록을 건드리지 않으려면** `--env JJOKVIEW_LIBRARY=이름.json`(Debug 전용): 컨테이너 tmp의 그 파일을 library.json 대신 쓰고 최근 항목에도 안 넣는다.
+- 컨테이너 폴더를 못 읽는 환경(macOS 앱 데이터 보호)에서는 스냅샷 대신 `searchlog`처럼 `Logger(subsystem: "dev.papig.jjokview")`
+  공개 로그로 남기고 `/usr/bin/log show --predicate 'subsystem == "dev.papig.jjokview"'`로 읽는다(NSLog 인자는 <private>로 가려진다).
+  검색 확인: `find`(⌘F) · `search:보물` · `searchlog`.
 - 클릭 확인: 스크립트 `click:0.2,0.5` / `rclick:x,y`(읽기 영역 비율, 위에서부터). 이 환경은 System Events 클릭이 창을 못 찾는다.
 - 스냅샷은 쪽 레이어만 직접 합성한다(툴바·SwiftUI는 안 나옴, 빈 곳은 자홍색). 창 전체 모습은 화면 녹화 권한이 필요.
 

@@ -92,6 +92,7 @@ final class SpreadScrollView: NSScrollView {
                 : part.half == .right ? CGRect(x: 0.5, y: 0, width: 0.5, height: 1) : CGRect(x: 0, y: 0, width: 1, height: 1)
             let maxPixel = plan.maxPixels[i]
             PageErrorBadge.clear(layer)
+            SearchHighlightLayer.apply(controller.searchHighlight, on: layer, bookKey: book.cacheKey, part: part)
             // 창 크기를 끄는 동안에는 지금 이미지를 늘려 보여주기만 한다(크기마다 디코딩·보정이 쌓이지 않게).
             if inLiveResize, layer.contents != nil, layer.value(forKey: "page") as? String == "\(book.cacheKey)#\(part.page)" { continue }
             let sharpen = inLiveResize ? .off : controller.settings.sharpen

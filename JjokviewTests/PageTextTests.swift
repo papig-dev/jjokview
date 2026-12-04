@@ -1,0 +1,194 @@
+import AppKit
+import CoreGraphics
+import CoreText
+import XCTest
+@testable import Jjokview
+
+final class PageTextTests: XCTestCase {
+    /// 말풍선은 줄이 제멋대로 바뀌어 띄어쓰기를 무시하고, 인식 오타는 네 글자 이상에서 한 글자까지 봐준다(맨 뒤에).
+    func testSearchIgnoresSpacingAndForgivesOneMisreadLetter() {
+        func page(_ lines: [String]) -> [PageText.Line] {
+            lines.enumerated().map { PageText.Line($1, box: CGRect(x: 0.1, y: 0.1 + Double($0) * 0.1, width: 0.5, height: 0.05)) }
+        }
+        let pages: [[PageText.Line]?] = [
+            page(["오래된 지도가", "다락방에 숨겨져 있었다…!!"]),
+            nil,                                         // 아직 안 읽은 쪽
+            page(["그럼 '지도' 가 있는 곳으로", "가 보자!"]),
+            page(["바닷가로 떠나자."]),
+            page(["바닷가로 떠냐자"]),                    // "떠나자"의 한 글자가 잘못 읽힌 줄로 친다
+            [],
+            page(["The SECRET Map"]),
+            page(["그래도 괜찮아"]),
+        ]
+        let hits = PageText.search("지도", in: pages)
+        XCTAssertEqual(hits.map(\.page), [0, 2])
+        XCTAssertFalse(hits[0].approximate)
+        XCTAssertEqual(String(Array(hits[1].snippet)[hits[1].highlight]), "지도")
+        XCTAssertEqual(hits[0].boxes, [pages[0]![0].box])                         // 찾은 줄의 위치
+        let across = PageText.search("지도가다락방", in: pages)                     // 줄바꿈 너머
+        XCTAssertEqual(across.map(\.page), [0])
+        XCTAssertEqual(across[0].boxes.count, 2)                                    // 두 줄에 걸침
+        XCTAssertEqual(PageText.search("있는곳", in: pages).map(\.page), [2])        // 띄어쓰기 무시
+        let typo = PageText.search("바닷가로떠나", in: pages)
+        XCTAssertEqual(typo.map(\.page), [3, 4])                                    // 정확한 쪽이 먼저
+        XCTAssertEqual(typo.map(\.approximate), [false, true])
+        XCTAssertEqual(PageText.search("그래서", in: pages), [])                     // 세 글자는 정확히만("그래도" 아님)
+        XCTAssertEqual(PageText.search("secret map", in: pages).map(\.page), [6])
+        XCTAssertEqual(PageText.search("  ", in: pages), [])
+        XCTAssertEqual(PageText.search("…!!", in: pages), [])
+    }
+
+    /// 두 쪽 스캔을 반씩 볼 때 강조 상자는 그 반의 좌표로 바뀌고, 다른 반에 있으면 그리지 않는다.
+    func testHighlightBoxesFollowSplitHalves() {
+        let r = CGRect(x: 0.6, y: 0.2, width: 0.2, height: 0.1)
+        XCTAssertEqual(SearchHighlightLayer.visible(r, in: .full), r)
+        XCTAssertNil(SearchHighlightLayer.visible(r, in: .left))
+        let right = SearchHighlightLayer.visible(r, in: .right)!
+        XCTAssertEqual(right.minX, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(right.width, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(right.minY, 0.2, accuracy: 1e-9)
+        let straddle = SearchHighlightLayer.visible(CGRect(x: 0.4, y: 0, width: 0.2, height: 0.1), in: .left)!
+        XCTAssertEqual(straddle.minX, 0.8, accuracy: 1e-9)
+        XCTAssertEqual(straddle.width, 0.2, accuracy: 1e-9)
+    }
+
+    func testRecognizesKoreanDialogue() {
+        let image = render(["오래된 지도는 내 가방 속에 있어!", "등대지기의 약속을 지켜라"], width: 600, height: 850, top: 200)
+        let lines = PageText.recognize(image, languages: ["ko-KR", "en-US"])
+        let hit = PageText.search("지도는", in: [lines]).first
+        XCTAssertNotNil(hit, "\(lines)")
+        XCTAssertFalse(PageText.search("등대지기의약속", in: [lines]).isEmpty, "\(lines)")
+        // 줄 위치: 첫 줄은 위에서 200px(850 중) 근처, 왼쪽 30px부터.
+        if let box = hit?.boxes.first {
+            XCTAssertEqual(box.minY, 175.0 / 850, accuracy: 0.05, "\(box)")
+            XCTAssertEqual(box.minX, 30.0 / 600, accuracy: 0.05, "\(box)")
+        }
+    }
+
+    /// 세로로 긴 웹툰 조각은 띠로 잘라 읽는다. 맨 아래 대사까지 읽혀야 한다.
+    func testTallStripIsReadInBands() {
+        let image = render(["마지막 화의 대사입니다"], width: 600, height: 9000, top: 8700, fontSize: 24)
+        let lines = PageText.recognize(image, languages: ["ko-KR", "en-US"])
+        let hit = PageText.search("마지막화의대사", in: [lines]).first
+        XCTAssertNotNil(hit, "\(lines)")
+        // 띠 안의 위치를 쪽 전체 기준으로 옮겼는지(위에서 8700px 근처).
+        if let box = hit?.boxes.first { XCTAssertEqual(box.minY, 8680.0 / 9000, accuracy: 0.01, "\(box)") }
+    }
+
+    /// 읽기 화면처럼 뒤집힌 좌표 문서 뷰 안의 쪽 레이어에 상자를 얹고 그려 본다. 위쪽(0.1)에 둔 상자는
+    /// 문서 위쪽에 둔 기준 레이어와 같은 쪽에 그려져야 한다. `render(in:)`은 뒤집힌 문서를 화면과 반대로 그리므로
+    /// 절대 위치가 아니라 기준 레이어(세로 보기에서 1쪽이 놓이는 자리, y=0)와 비교한다.
+    func testHighlightIsDrawnWhereTheLineIs() throws {
+        let w = 200, ht = 400
+        let doc = FlippedView(frame: NSRect(x: 0, y: 0, width: w, height: ht))
+        doc.wantsLayer = true
+        let window = NSWindow(contentRect: doc.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = doc
+        let part = CALayer()
+        part.frame = doc.bounds
+        part.backgroundColor = CGColor(gray: 1, alpha: 1)
+        doc.layer!.addSublayer(part)
+        func rows(where match: (UInt8, UInt8, UInt8) -> Bool) -> [Int] {
+            var px = [UInt8](repeating: 0, count: w * ht * 4)
+            let ctx = CGContext(data: &px, width: w, height: ht, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            doc.layer!.render(in: ctx)
+            return (0..<ht).filter { y in (0..<w).contains { x in let i = (y * w + x) * 4; return match(px[i], px[i + 1], px[i + 2]) } }
+        }
+        // 기준: 문서 위쪽 띠(y 0~100)에 놓은 파란 레이어가 어느 줄에 그려지는지.
+        let probe = CALayer()
+        probe.frame = CGRect(x: 0, y: 0, width: w, height: 100)
+        probe.backgroundColor = CGColor(red: 0, green: 0, blue: 1, alpha: 1)
+        doc.layer!.addSublayer(probe)
+        let blue = rows { r, _, b in b > 200 && r < 50 }
+        probe.removeFromSuperlayer()
+        let topIsLowRows = (blue.first ?? 0) < ht / 2
+
+        let h = SearchHighlight(id: 1, bookKey: "k", page: 0, boxes: [CGRect(x: 0.2, y: 0.1, width: 0.6, height: 0.05)])
+        SearchHighlightLayer.apply(h, on: part, bookKey: "k", part: PagePart(page: 0, half: .full))
+        let yellow = rows { r, _, b in r > 180 && b < 150 }
+        XCTAssertFalse(yellow.isEmpty)
+        let mid = Double(yellow.reduce(0, +)) / Double(max(yellow.count, 1)) / Double(ht)
+        XCTAssertEqual(topIsLowRows ? mid : 1 - mid, 0.125, accuracy: 0.05, "highlight at \(mid), page top at low rows: \(topIsLowRows)")
+        // 다른 쪽이거나 강조가 없으면 지운다.
+        SearchHighlightLayer.apply(nil, on: part, bookKey: "k", part: PagePart(page: 0, half: .full))
+        XCTAssertTrue(part.sublayers?.isEmpty ?? true)
+        _ = window
+    }
+
+    /// 암호로 푼 책은 인식 결과를 디스크에 남기지 않는다. 암호 없는 책은 남겨 다음에 바로 검색된다.
+    func testEncryptedBookTextIsNotSavedToDisk() throws {
+        ArchivePasswords.shared.removeAll()
+        defer { ArchivePasswords.shared.removeAll() }
+        let src = Bundle(for: Self.self).url(forResource: "enc_zipcrypto", withExtension: "zip")!
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-enc.zip")
+        try FileManager.default.copyItem(at: src, to: url)
+        let cache = ArchiveCache()
+        var key = ""
+        XCTAssertThrowsError(try BookLoader.load(.archive(url), cache: cache)) {
+            if case ArchivePasswordError.required(_, let k) = $0 { key = k }
+        }
+        ArchivePasswords.shared.setEntered("jjok-pw", for: key)
+        let encrypted = try BookLoader.load(.archive(url), cache: cache)
+        let plain = try BookLoader.load(.archive(Bundle(for: Self.self).url(forResource: "pages", withExtension: "cbt")!), cache: ArchiveCache())
+        XCTAssertTrue(encrypted.isEncrypted)
+        XCTAssertFalse(plain.isEncrypted)
+        let languages = PageText.languages
+        for b in [encrypted, plain] { PageTextCache.remove(b.fingerprint) }
+        defer { for b in [encrypted, plain] { PageTextCache.remove(b.fingerprint) } }
+
+        let indexer = PageTextIndexer(isEnabled: { true })
+        for book in [encrypted, plain] {
+            indexer.start(book)
+            let deadline = Date().addingTimeInterval(30)
+            while indexer.isRunning, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+            XCTAssertEqual(indexer.done, book.pages.count)
+        }
+        XCTAssertTrue(PageTextCache.load(encrypted.fingerprint, languages: languages).isEmpty)
+        XCTAssertEqual(PageTextCache.load(plain.fingerprint, languages: languages).count, plain.pages.count)
+    }
+
+    /// 암호 걸린 묶음 zip(권 zip 여러 개). 안쪽 권 zip은 암호가 없어도 바깥을 암호로 풀었으니 암호 책이다
+    /// (인식 글자를 디스크에 쓰면 안 된다). 이미지 없이 권 zip만 든 묶음은 0.2.2까지 암호를 묻지도 않고 열리지 않았다.
+    func testVolumesInsideEncryptedBundleCountAsEncrypted() throws {
+        for name in ["enc_bundle", "enc_bundle_cover"] {
+            ArchivePasswords.shared.removeAll()
+            defer { ArchivePasswords.shared.removeAll() }
+            let src = Bundle(for: Self.self).url(forResource: name, withExtension: "zip")!
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + name + ".zip")
+            try FileManager.default.copyItem(at: src, to: url)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let cache = ArchiveCache()
+            let shelf = try BookLoader.shelf(for: url, cache: cache)
+            guard let vol = shelf.volumes.first(where: { if case .nested = $0 { return true } else { return false } }) else {
+                return XCTFail("\(name): no nested volume in \(shelf.volumes)")
+            }
+            var key = ""
+            XCTAssertThrowsError(try BookLoader.load(vol, cache: cache), name) {
+                guard case ArchivePasswordError.required(_, let k) = $0 else { return XCTFail("\(name): \($0)") }
+                key = k
+            }
+            ArchivePasswords.shared.setEntered("jjok-pw", for: key)
+            let book = try BookLoader.load(vol, cache: cache)
+            XCTAssertEqual(book.pages.count, 1, name)
+            XCTAssertTrue(book.isEncrypted, name)
+        }
+    }
+
+    private func render(_ lines: [String], width: Int, height: Int, top: Int, fontSize: CGFloat = 28) -> CGImage {
+        let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let font = CTFontCreateWithName("AppleSDGothicNeo-Bold" as CFString, fontSize, nil)
+        for (i, line) in lines.enumerated() {
+            let s = NSAttributedString(string: line, attributes: [
+                NSAttributedString.Key(kCTFontAttributeName as String): font,
+                NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 0, alpha: 1),
+            ])
+            ctx.textPosition = CGPoint(x: 30, y: CGFloat(height - top) - CGFloat(i) * fontSize * 1.6)
+            CTLineDraw(CTLineCreateWithAttributedString(s), ctx)
+        }
+        return ctx.makeImage()!
+    }
+}

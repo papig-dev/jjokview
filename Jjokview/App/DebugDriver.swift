@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import os
 
 /// 개발용 자동 조작. 환경변수 JJOKVIEW_SCRIPT="wait:2;snap:one;do:layoutDouble;wait:1;snap:two" 처럼
 /// 동작을 차례로 실행하고, 창 화면을 PNG로 저장한다(화면 녹화 권한 없이 검증하기 위함).
@@ -23,6 +24,18 @@ enum DebugDriver {
         case "do": if let a = KeyAction(rawValue: arg) { wc?.reader.perform(a) }
         case "page": wc?.controller.goToPage((Int(arg) ?? 1) - 1)
         case "sidebar": wc?.showSidebar()
+        case "find": wc?.findText(nil)                       // 편집 > 대사 찾기(⌘F)
+        case "search": wc?.controller.searchQuery = arg     // search:보물
+        case "searchlog":   // 검색 상태를 시스템 로그로(컨테이너 스냅샷을 못 읽는 환경용)
+            if let c = wc?.controller {
+                let hits = PageText.search(c.searchQuery, in: c.pageText.pages)
+                let tab = UserDefaults.standard.string(forKey: "sidebar.tab") ?? "-"
+                let collapsed = (wc?.window?.contentViewController as? NSSplitViewController)?.splitViewItems.first?.isCollapsed ?? true
+                let line = "JVSEARCH tab=\(tab) collapsed=\(collapsed) read=\(c.pageText.done)/\(c.pageText.total) running=\(c.pageText.isRunning) "
+                    + "query=\(c.searchQuery) responder=\(wc?.window?.firstResponder.map { String(describing: type(of: $0)) } ?? "nil") page=\(c.currentPage + 1) hits="
+                    + hits.map { "p\($0.page + 1)\($0.approximate ? "~" : ""):\($0.snippet)" }.joined(separator: " | ")
+                Logger(subsystem: "dev.papig.jjokview", category: "debug").notice("\(line, privacy: .public)")
+            }
         case "size":
             let p = arg.split(separator: "x").compactMap { Double($0) }
             if p.count == 2 { wc?.window?.setContentSize(NSSize(width: p[0], height: p[1])) }

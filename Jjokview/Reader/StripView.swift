@@ -141,6 +141,7 @@ final class StripScrollView: NSScrollView {
                 return l
             }()
             layer.frame = f
+            SearchHighlightLayer.apply(c.searchHighlight, on: layer, bookKey: book.cacheKey, part: PagePart(page: i, half: .full))
             if layer.contents == nil, !PageErrorBadge.isShown(on: layer) {
                 layer.backgroundColor = ReaderBackground.current.placeholder   // 배경을 바꾸면 읽는 중인 칸도 바로
             }

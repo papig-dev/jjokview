@@ -221,7 +221,18 @@ struct BookRecord: Codable, Identifiable {
 
 /// 저장 파일 하나(JSON). UserDefaults 4MB 한계와 상한 삭제 문제를 피한다.
 final class LibraryStore: ObservableObject {
-    static let shared = LibraryStore()
+    static let shared = LibraryStore(fileURL: debugScratchURL)
+
+    /// Debug 빌드 확인용: `JJOKVIEW_LIBRARY=이름`이면 실제 library.json 대신 컨테이너 tmp의 그 파일을 쓴다
+    /// (Debug 앱은 사용자 기록을 함께 쓰므로, 자동 확인이 읽던 위치·이어보기·최근 항목을 건드리지 않게).
+    static let debugScratchURL: URL? = {
+        #if DEBUG
+        if let name = ProcessInfo.processInfo.environment["JJOKVIEW_LIBRARY"], !name.isEmpty {
+            return URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(name)
+        }
+        #endif
+        return nil
+    }()
 
     @Published private(set) var books: [String: BookRecord] = [:]
     @Published private(set) var seriesSettings: [String: ReaderSettings] = [:]
