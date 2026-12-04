@@ -400,7 +400,7 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
                 guard let self, let image else { NSSound.beep(); return }
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.writeObjects([image])
-                self.controller.showToast(String(localized: "Copied page \(page + 1)"))
+                self.controller.showToast(String(localized: "Copied the image of page \(page + 1)"))
             }
         }
     }

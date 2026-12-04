@@ -97,7 +97,7 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 - 샌드박스 앱이라, 사용자가 연 파일과 폴더만 읽기 전용으로 접근합니다.
 - 북마크와 읽은 위치는 이 맥 안에만 저장됩니다.
 - 대사 검색용 글자 인식은 맥 안에서만 하고, 읽은 글자는 앱 캐시 폴더에만 저장합니다. 암호로 연 책의 글자는 저장하지 않습니다.
-  설정 → 대사 검색에서 끌 수 있고, 끄면 저장해 둔 글자도 지웁니다.
+  설정 → 대사 검색에서 끌 수 있고, 끄면 저장해 둔 글자도 지웁니다. 꺼 두어도 ⌘C를 누르면 그 쪽만 읽고 저장하지 않습니다.
 
 ## 빌드
 
@@ -189,7 +189,7 @@ Each mode has its own strength setting, from 0 to 100%, in Settings.
 - It is sandboxed and reads only the files and folders you open.
 - Bookmarks and reading positions stay on your Mac.
 - Text recognition for dialogue search runs on your Mac, and the recognized text is kept only in the app's cache folder. Text from books opened with a password is never saved.
-  Turn it off in Settings → Dialogue Search; turning it off also deletes the saved text.
+  Turn it off in Settings → Dialogue Search; turning it off also deletes the saved text. Even then, ⌘C reads just the page you copy, without saving.
 
 **Build:** see [빌드](#빌드) above.
 The commands are the same. `CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=` builds with ad-hoc signing, with no Apple developer account needed.

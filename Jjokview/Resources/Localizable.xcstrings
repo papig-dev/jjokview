@@ -621,7 +621,7 @@
         }
       }
     },
-    "Copied page %lld": {
+    "Copied the image of page %lld": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
@@ -639,6 +639,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@쪽 글자를 복사했습니다"
+          }
+        }
+      }
+    },
+    "Copied the text on page %@ · ⇧⌘C copies the image": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@쪽 글자를 복사했습니다 · 그림은 ⇧⌘C"
           }
         }
       }
@@ -1606,7 +1617,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 쪽에서 글자를 찾지 못했습니다 · ⇧⌘C로 그림 복사"
+            "value": "이 쪽에는 글자가 없습니다 · 그림은 ⇧⌘C로 복사합니다"
           }
         }
       }
@@ -2997,13 +3008,13 @@
         }
       }
     },
-    "When you open a book, its pages are read in advance with the Mac’s built-in text recognition. Nothing is sent off your Mac, and text from books opened with a password is not saved. Turning this off deletes the saved text.": {
+    "When you open a book, its pages are read in advance with the Mac’s built-in text recognition. Nothing is sent off your Mac, and text from books opened with a password is not saved. Turning this off deletes the saved text. Even when it’s off, ⌘C reads just the page you copy, without saving.": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "책을 열면 맥에 내장된 글자 인식으로 쪽 글자를 미리 읽습니다. 맥 밖으로 보내지 않으며, 암호로 연 책의 글자는 저장하지 않습니다. 끄면 저장해 둔 글자도 지웁니다."
+            "value": "책을 열면 맥에 내장된 글자 인식으로 쪽 글자를 미리 읽습니다. 맥 밖으로 보내지 않으며, 암호로 연 책의 글자는 저장하지 않습니다. 끄면 저장해 둔 글자도 지웁니다. 꺼 두어도 ⌘C를 누르면 그 쪽만 읽고 저장하지 않습니다."
           }
         }
       }

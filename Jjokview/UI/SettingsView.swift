@@ -87,7 +87,7 @@ struct GeneralSettings: View {
             } header: {
                 Text("Dialogue Search")
             } footer: {
-                Text("When you open a book, its pages are read in advance with the Mac’s built-in text recognition. Nothing is sent off your Mac, and text from books opened with a password is not saved. Turning this off deletes the saved text.")
+                Text("When you open a book, its pages are read in advance with the Mac’s built-in text recognition. Nothing is sent off your Mac, and text from books opened with a password is not saved. Turning this off deletes the saved text. Even when it’s off, ⌘C reads just the page you copy, without saving.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Keyboard") {
@@ -267,6 +267,8 @@ struct ShortcutSettings: View {
         s.insert(KeyCombo(kVK_ANSI_H, command: true, option: true))
         s.insert(KeyCombo(kVK_ANSI_W, command: true, option: true))
         s.insert(KeyCombo(kVK_ANSI_R, command: true, shift: true))    // Finder에서 보기
+        s.insert(KeyCombo(kVK_ANSI_C, command: true, shift: true))    // 쪽 그림 복사
+        s.insert(KeyCombo(kVK_ANSI_F, command: true))                 // 대사 찾기
         s.insert(KeyCombo(kVK_ANSI_T, command: true, option: true))   // 도구 막대 가리기
         s.insert(KeyCombo(kVK_ANSI_Slash, command: true))             // 도움말 › 단축키
         return s

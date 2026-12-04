@@ -84,13 +84,13 @@ enum PageText {
         let w = image.width, h = image.height
         guard w > 0, h > 0 else { return [] }
         let tile = w * 2
-        guard h > tile + tile / 4 else { return run(image, languages) }
+        guard h > tile + tile / 4 else { return run(image, languages, isCancelled) }
         var out: [Line] = []
         var y = 0
         while !isCancelled() {
             let band = min(tile, h - y)
             if let part = image.cropping(to: CGRect(x: 0, y: y, width: w, height: band)) {
-                guard let found = run(part, languages) else { return nil }
+                guard let found = run(part, languages, isCancelled) else { return nil }
                 for var line in found where !out.suffix(8).contains(where: { $0.text == line.text }) {
                     // 띠 안의 위치를 쪽 전체 기준으로 옮긴다(겹친 띠에서 같은 줄이 두 번 나오면 앞의 것을 둔다).
                     line.box = CGRect(x: line.box.minX, y: (Double(y) + line.box.minY * Double(band)) / Double(h),
@@ -105,24 +105,19 @@ enum PageText {
     }
 
     /// Vision이 실패하면 nil(한 앱 실행에서 쪽 82개가 연달아 빈 결과로 저장된 적이 있다 — 실패를 빈 쪽과 구별한다).
-    private static func run(_ image: CGImage, _ languages: [String]) -> [Line]? {
+    private static func run(_ image: CGImage, _ languages: [String], _ isCancelled: () -> Bool) -> [Line]? {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = languages
         request.automaticallyDetectsLanguage = languages.first == "en-US"   // 한·일·중 맥이 아니면(다른 언어 만화일 수 있다)
         request.usesLanguageCorrection = true
-        do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch {
-            #if DEBUG
-            NSLog("PageText: Vision failed: %@", String(describing: error))
-            #endif
-            return nil
-        }
+        guard perform(request, on: image) else { return nil }
         let hanja = languages.first == "ko-KR"
         return (request.results ?? []).compactMap { o in
             guard let c = o.topCandidates(1).first, c.confidence > 0.3 else { return nil }
             // Vision은 왼쪽 아래가 원점이다.
             let b = o.boundingBox
-            let text = hanja ? withHanja(c, line: b, in: image) : c.string
+            let text = hanja ? withHanja(c, line: b, in: image, isCancelled: isCancelled) : c.string
             return Line(text.precomposedStringWithCanonicalMapping,
                         box: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height))
         }
@@ -136,10 +131,11 @@ enum PageText {
     ///   "(추석 특집호)")은 다시 읽어도 같고 한국어 확신도가 높다. 한자를 잘못 읽어 생긴 한글은 달라지거나 확신도가 낮다.
     /// 만화 한 권의 괄호 30여 곳에서 한자 이름·용어 대부분이 살아났고, 한자 자체를 틀리게 읽은 곳이 몇 군데 있었다(2026-12 실측).
     /// 닫는 괄호를 못 읽은 줄은 고칠 수 없다.
-    private static func withHanja(_ c: VNRecognizedText, line box: CGRect, in image: CGImage) -> String {
+    private static func withHanja(_ c: VNRecognizedText, line box: CGRect, in image: CGImage,
+                                  isCancelled: () -> Bool) -> String {
         let s = c.string
-        let ko = parenGroups(s)
-        guard !ko.isEmpty else { return s }
+        // 겹괄호·짝 안 맞는 줄은 손대지 않는다("((…))"에서 괄호 하나가 사라졌다).
+        guard let groups = parenRanges(s), !groups.isEmpty, !isCancelled() else { return s }
         let W = CGFloat(image.width), H = CGFloat(image.height)
         let bounds = CGRect(x: 0, y: 0, width: W, height: H)
         func crop(_ b: CGRect, pad: CGFloat) -> CGImage? {
@@ -147,62 +143,95 @@ enum PageText {
                 .insetBy(dx: -pad, dy: -pad).intersection(bounds).integral
             return r.width >= 4 && r.height >= 4 ? image.cropping(to: r) : nil
         }
-        guard let lineImage = crop(box, pad: 8) else { return s }
-        let zh = parenGroups(reread(lineImage, ["zh-Hant"]).text)
-        guard zh.count == ko.count else { return s }
+        // 진짜 한글인지: 그 부분을 잘라 한국어로 다시 읽어 같은 글자가 나오고, 한자로 읽은 것보다 확신도가 낮지 않으면 한글.
+        // 다시 읽기가 오류로 실패하면 판단할 수 없으니 한글로 둔다(오류 때문에 한글이 한자로 바뀌었다).
+        // 오류 없이 빈 결과면 한국어로 안 읽히는 글자라는 뜻이라 한글로 보지 않는다.
+        func isRealHangul(_ range: Range<String.Index>, _ core: String) -> Bool {
+            guard let bb = (try? c.boundingBox(for: range))?.boundingBox else { return true }
+            return [4, 10].contains { pad in
+                guard let part = crop(bb, pad: CGFloat(pad)), let k = reread(part, ["ko-KR"]) else { return true }
+                guard let z = reread(part, ["zh-Hant"]) else { return true }
+                return k.text.filter(\.isLetter).contains(core) && k.confidence >= z.confidence
+            }
+        }
+        // 괄호마다 한자 후보인지 정한다. 문장부호는 빼고 본다("(웃음!)"은 한글이다).
+        let candidates: [Bool] = groups.map { r in
+            let core = s[r].filter { $0.isLetter || $0.isNumber || $0.isSymbol || $0 == "#" }
+            if core.isEmpty || core.allSatisfy(\.isNumber) { return false }                 // "(?)", "(02)"
+            let hangul = core.unicodeScalars.allSatisfy { (0xAC00...0xD7A3).contains($0.value) }
+            if !hangul { return true }                                                     // "(#)", "(Er)"처럼 기호·영문이 섞임
+            if core.count > 6 { return false }                                             // 긴 한글은 문장(한자 주석은 짧다)
+            return !isRealHangul(r, String(core))
+        }
+        guard candidates.contains(true), !isCancelled(), let lineImage = crop(box, pad: 8) else { return s }
+        guard let zhRead = reread(lineImage, ["zh-Hant"]) else { return s }
+        let zhText = zhRead.text.replacingOccurrences(of: "（", with: "(").replacingOccurrences(of: "）", with: ")")
+        guard let zhRanges = parenRanges(zhText), zhRanges.count == groups.count else { return s }
         var out = ""
         var idx = s.startIndex
-        var n = 0
-        while let open = s[idx...].firstIndex(of: "("), let close = s[open...].firstIndex(of: ")"), n < ko.count {
-            let inner = s.index(after: open)..<close
-            out += s[idx...open]
-            var keep = String(s[inner])
-            let han = zh[n].unicodeScalars.filter { !"!！?？ ".unicodeScalars.contains($0) }
-            if !han.isEmpty, han.allSatisfy({ $0.properties.isIdeographic }) {
-                var hangulStable = false
-                if !keep.isEmpty, keep.unicodeScalars.allSatisfy({ (0xAC00...0xD7A3).contains($0.value) || $0 == " " }),
-                   let bb = (try? c.boundingBox(for: inner))?.boundingBox {
-                    // 잘라 낸 경계에 민감해서 여백을 두 가지로 잘라 본다. 한 번이라도 같은 한글이 나오고 그 확신도가
-                    // 한자로 읽은 것보다 낮지 않으면 한글로 둔다. 한자를 늘 같은 한글로 잘못 읽는 경우가 있어(같은 글자가
-                    // 다시 나옴) 확신도까지 본다.
-                    let want = keep.filter(\.isLetter)
-                    hangulStable = [4, 10].contains { pad in
-                        guard let part = crop(bb, pad: CGFloat(pad)) else { return false }
-                        let k = reread(part, ["ko-KR"])
-                        return k.text.filter(\.isLetter).contains(want) && k.confidence >= reread(part, ["zh-Hant"]).confidence
-                    }
-                }
-                if !hangulStable { keep = String(String.UnicodeScalarView(han)) }
+        for (i, r) in groups.enumerated() {
+            out += s[idx..<r.lowerBound]
+            let han = zhText[zhRanges[i]].unicodeScalars.filter { !"!！?？ ".unicodeScalars.contains($0) }
+            if candidates[i], !han.isEmpty, han.allSatisfy({ $0.properties.isIdeographic }) {
+                out += String(String.UnicodeScalarView(han))
+            } else {
+                out += s[r]
             }
-            out += keep + ")"
-            idx = s.index(after: close)
-            n += 1
+            idx = r.upperBound
         }
         return out + s[idx...]
     }
 
-    /// 괄호(반각·전각) 안 글자들, 나온 순서대로. 닫히지 않은 괄호는 세지 않는다.
-    static func parenGroups(_ s: String) -> [String] {
-        var out: [String] = []
-        var cur: String?
-        for ch in s {
-            if ch == "(" || ch == "（" { cur = "" } else if ch == ")" || ch == "）" {
-                if let c = cur { out.append(c) }
-                cur = nil
-            } else if cur != nil { cur!.append(ch) }
+    /// 반각 괄호 안쪽 범위들. 겹괄호가 있으면 nil. 짝 없는 괄호는 건너뛴다.
+    static func parenRanges(_ s: String) -> [Range<String.Index>]? {
+        var out: [Range<String.Index>] = []
+        var open: String.Index?
+        var i = s.startIndex
+        while i < s.endIndex {
+            if s[i] == "(" {
+                if open != nil { return nil }
+                open = s.index(after: i)
+            } else if s[i] == ")", let o = open {
+                out.append(o..<i)
+                open = nil
+            }
+            i = s.index(after: i)
         }
         return out
     }
 
-    private static func reread(_ image: CGImage, _ languages: [String]) -> (text: String, confidence: Float) {
+    /// 다시 읽기. 인식 오류면 nil(빈 결과 ""와 구별한다 — 오류는 판단할 수 없음, 빈 결과는 그 글자로 안 읽힌다는 뜻).
+    private static func reread(_ image: CGImage, _ languages: [String]) -> (text: String, confidence: Float)? {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = languages
         request.usesLanguageCorrection = false
-        guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return ("", 0) }
+        guard perform(request, on: image) else { return nil }
         let cs = (request.results ?? []).compactMap { $0.topCandidates(1).first }
         return (cs.map(\.string).joined(), cs.map(\.confidence).min() ?? 0)
     }
+
+    /// Vision 실행. 신경망 엔진이 모델을 준비하지 못하면 `e5rtError(... 13)`·`unknownError`로 실패한다(디스크가 거의 차서
+    /// 268MB 임시 파일을 못 만들었을 때 모든 인식이 실패 — 실측, CPU로 돌려도 같은 오류). 앱 안에서는 한 번에 하나만 돌리고
+    /// (창 여러 개·⌘C·백그라운드 읽기가 겹치지 않게), 실패하면 잠깐 쉬었다가 세 번까지 다시 한다. 그래도 실패하면 nil
+    /// (저장하지 않고 다음에 다시 읽음).
+    private static func perform(_ request: VNRecognizeTextRequest, on image: CGImage) -> Bool {
+        visionLock.lock(); defer { visionLock.unlock() }
+        for (attempt, pause) in [0, 0.2, 0.5, 1.0].enumerated() {
+            if pause > 0 { Thread.sleep(forTimeInterval: pause) }
+            do {
+                try VNImageRequestHandler(cgImage: image).perform([request])
+                return true
+            } catch {
+                #if DEBUG
+                NSLog("PageText: Vision failed (attempt %d): %@", attempt + 1, String(describing: error))
+                #endif
+            }
+        }
+        return false
+    }
+
+    private static let visionLock = NSLock()
 
     // MARK: - 복사용 대사
 
@@ -222,7 +251,7 @@ enum PageText {
         }
         let kept = lines.filter { l in
             let core = l.text.filter { $0.isLetter || $0.isNumber }
-            return !core.isEmpty && !(core.count <= 2 && core.allSatisfy(\.isNumber))
+            return !core.isEmpty && !(core.count <= 3 && core.allSatisfy(\.isNumber))
         }
         guard !kept.isEmpty else { return "" }
         // 위치가 없는 줄(예전 저장분)은 묶지 않고 순서대로.
@@ -250,23 +279,33 @@ enum PageText {
             return (box, sorted.map { $0.text.trimmingCharacters(in: .whitespaces) }.joined(separator: " "))
         }
 
-        // 행으로 나누고 행 안은 읽기 방향으로.
-        var rows: [[(box: CGRect, text: String)]] = []
+        // 행으로 나눈다. 같은 행: 행 안의 어떤 말풍선과 위아래로 겹치거나, 높이가 조금(쪽 높이 4% 안) 어긋났지만
+        // 가로로 멀리 떨어진 경우(다른 칸). 행 전체를 합친 영역과 비교하면 키 큰 효과음 하나가 옆 칸의 말풍선을 다 끌어들였다.
+        // 겹칠 때만 묶으면 조금 더 위에 있는 오른쪽 칸 말풍선이 왼쪽 칸보다 먼저 와 이어지는 문장이 뒤집혔다.
+        typealias Bubble = (box: CGRect, text: String)
+        func xGap(_ a: CGRect, _ b: CGRect) -> CGFloat { max(a.minX, b.minX) - min(a.maxX, b.maxX) }
+        var rows: [[Bubble]] = []
         for g in groups.sorted(by: { $0.box.minY < $1.box.minY }) {
-            // 같은 행: 위아래로 겹치거나, 높이가 조금(쪽 높이 4% 안) 어긋났지만 가로로 멀리 떨어진 경우(다른 칸).
-            // 겹칠 때만 묶으면 조금 더 위에 있는 오른쪽 칸 말풍선이 왼쪽 칸보다 먼저 와 이어지는 문장이 뒤집혔다.
-            // 가로로 붙어 있으면(같은 칸에서 비스듬히 쌓인 말풍선) 묶지 않고 위의 것을 먼저 읽는다.
-            if let last = rows.last, let span = last.map(\.box).reduce(nil, { (r: CGRect?, b) in r.map { $0.union(b) } ?? b }),
-               min(span.maxY, g.box.maxY) - max(span.minY, g.box.minY) >= min(g.box.height, span.height) * 0.4
-                || (g.box.minY - span.maxY <= 0.04
-                    && last.allSatisfy { max($0.box.minX, g.box.minX) - min($0.box.maxX, g.box.maxX) >= 0.1 }) {
-                rows[rows.count - 1].append(g)
-            } else {
-                rows.append([g])
-            }
+            let joins = rows.last.map { row in
+                row.contains { m in
+                    min(m.box.maxY, g.box.maxY) - max(m.box.minY, g.box.minY) >= min(g.box.height, m.box.height) * 0.4
+                } || row.allSatisfy { m in g.box.minY - m.box.maxY <= 0.04 && xGap(m.box, g.box) >= 0.1 }
+            } ?? false
+            if joins { rows[rows.count - 1].append(g) } else { rows.append([g]) }
         }
-        return rows.flatMap { row in
-            row.sorted { rightToLeft ? $0.box.midX > $1.box.midX : $0.box.midX < $1.box.midX }.map(\.text)
+        // 행 안: 가로로 겹치는 말풍선끼리 한 세로줄(같은 칸에서 위아래로 쌓임 → 위 먼저), 세로줄은 읽기 방향 순서.
+        return rows.flatMap { row -> [String] in
+            var columns: [[Bubble]] = []
+            for b in row.sorted(by: { $0.box.minX < $1.box.minX }) {
+                if let i = columns.firstIndex(where: { col in col.contains { xGap($0.box, b.box) < 0 } }) {
+                    columns[i].append(b)
+                } else {
+                    columns.append([b])
+                }
+            }
+            func edge(_ col: [Bubble]) -> CGFloat { rightToLeft ? -col.map(\.box.maxX).max()! : col.map(\.box.minX).min()! }
+            return columns.sorted { edge($0) < edge($1) }
+                .flatMap { $0.sorted { $0.box.minY < $1.box.minY }.map(\.text) }
         }.joined(separator: "\n\n")
     }
 

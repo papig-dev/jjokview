@@ -68,9 +68,14 @@ final class PageTextTests: XCTestCase {
         let stacked = [line("위 말풍선", x: 0.10, y: 0.06, w: 0.08), line("아래 말풍선", x: 0.02, y: 0.11, w: 0.08)]
         XCTAssertEqual(PageText.dialogue(stacked, rightToLeft: false), "위 말풍선\n\n아래 말풍선")
         // 크게 그린 효과음은 옆 말풍선에 섞지 않는다.
-        let sfx = [line("다시는 생기지", x: 0.4, y: 0.40), line("않기를 바랄", x: 0.4, y: 0.42),
+        let sfx = [line("오늘 저녁엔", x: 0.4, y: 0.40), line("비가 올까", x: 0.4, y: 0.42),
                    PageText.Line("쾅", box: CGRect(x: 0.45, y: 0.41, width: 0.2, height: 0.15))]
-        XCTAssertEqual(PageText.dialogue(sfx, rightToLeft: false), "다시는 생기지 않기를 바랄\n\n쾅")
+        XCTAssertEqual(PageText.dialogue(sfx, rightToLeft: false), "오늘 저녁엔 비가 올까\n\n쾅")
+        // 키 큰 효과음 옆에 위아래로 쌓인 두 말풍선은 위의 것 먼저(행 전체 영역과 비교하면 x로만 정렬돼 뒤집혔다).
+        let tall = [PageText.Line("쿵", box: CGRect(x: 0.7, y: 0.1, width: 0.2, height: 0.4)),
+                    line("위 말풍선", x: 0.20, y: 0.12, w: 0.15), line("아래 말풍선", x: 0.10, y: 0.30, w: 0.15)]
+        XCTAssertEqual(PageText.dialogue(tall, rightToLeft: false), "위 말풍선\n\n아래 말풍선\n\n쿵")
+        XCTAssertEqual(PageText.dialogue([line("123", x: 0.5, y: 0.9)], rightToLeft: false), "")   // 세 자리 쪽 번호
     }
 
     /// 두 쪽 스캔을 반씩 볼 때 강조 상자는 그 반의 좌표로 바뀌고, 다른 반에 있으면 그리지 않는다.
@@ -102,14 +107,17 @@ final class PageTextTests: XCTestCase {
 
     /// 괄호 속 한자는 번체 중국어로 다시 읽어 바꾸고, 괄호 속이 한글이면 그대로 둔다.
     func testHanjaInParenthesesIsReread() {
-        let image = render(["도서관(圖書館)의 비밀", "오늘은 (추석 특집호) 입니다", "그는 (웃음) 떠났다", "이건 칼(검)이다"],
-                           width: 700, height: 500, top: 100, fontSize: 34)
+        let image = render(["도서관(圖書館)의 비밀", "오늘은 (추석 특집호) 입니다", "그는 (웃음) 떠났다", "이건 칼(검)이다",
+                            "(웃음!) 정말이야", "((겹괄호)) 줄"],
+                           width: 700, height: 600, top: 100, fontSize: 34)
         let lines = PageText.recognize(image, languages: ["ko-KR", "en-US"]) ?? []
         let text = lines.map(\.text).joined(separator: " / ")
         XCTAssertTrue(text.contains("圖書館"), text)
         XCTAssertTrue(text.contains("추석"), text)
         XCTAssertTrue(text.contains("(웃음)"), text)
         XCTAssertTrue(text.contains("(검)"), text)
+        XCTAssertTrue(text.contains("웃음!"), text)            // 문장부호가 섞여도 한글
+        XCTAssertTrue(text.contains("겹괄호"), text)           // 겹괄호 줄은 손대지 않는다
         XCTAssertFalse(PageText.search("도서관", in: [lines]).isEmpty, text)
     }
 

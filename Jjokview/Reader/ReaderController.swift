@@ -402,29 +402,37 @@ final class ReaderController: ObservableObject {
     /// ⌘C: 지금 보이는 쪽의 글자(대사)를 복사한다. 두 쪽이면 읽는 순서대로, 반쪽이면 그 반의 줄만.
     /// 아직 안 읽은 쪽(또는 대사 검색을 꺼 둔 경우)은 누를 때 그 쪽만 바로 읽는다. 글자가 없으면 그림으로 대신하지 않고 알린다.
     func copyText() {
-        guard let book else { return }
+        guard let book, !copyingText else { return }   // 읽는 중에 또 누르면 인식이 겹쳐 돌았다
         let parts = settings.layout == .vertical ? [PagePart(page: currentPage, half: .full)] : currentView
         guard !parts.isEmpty else { return }
         let known = pageText.pages
         let rightToLeft = settings.direction == .rightToLeft
-        // 펼침면(가로로 넓은 한 장)을 통째로 보는 중이면 쪽마다 나눠 읽는다.
+        // 펼침면(가로로 넓은 한 장)을 통째로 보는 중이면 쪽마다 나눠 읽는다. 기준은 화면 배치와 같은 `isWide`.
         let spreads: [Int: Bool] = Dictionary(parts.map { part in
-            let s = pipeline.knownSize(book: book, page: part.page)
-            return (part.page, part.half == .full && (s.map { $0.width > $0.height * 1.15 } ?? false))
+            (part.page, part.half == .full && (pipeline.knownSize(book: book, page: part.page).map(ImageGeometry.isWide) ?? false))
         }, uniquingKeysWith: { $0 || $1 })
-        let pagesLabel = Set(parts.map(\.page)).sorted().map { String($0 + 1) }.joined(separator: "–")
+        // 아직 안 읽었거나 읽기에 실패해 빈 쪽은 지금 읽는다(그동안 아무 반응이 없으면 연타하게 된다).
+        let needsReading = parts.contains { p in !(known.indices.contains(p.page) && !(known[p.page]?.isEmpty ?? true)) }
+        if needsReading { showToast(String(localized: "Pages are still being read")) }
+        copyingText = true
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var blocks: [String] = []
+            var pagesWithText: [Int] = []
             for part in parts {
                 guard book.pages.indices.contains(part.page) else { continue }
                 var lines = known.indices.contains(part.page) ? known[part.page] : nil
-                if lines == nil { lines = PageText.lines(of: book.pages[part.page]) }
+                if lines?.isEmpty ?? true { lines = PageText.lines(of: book.pages[part.page]) }
                 let mine = (lines ?? []).filter { part.half == .full || SearchHighlightLayer.visible($0.box, in: part.half) != nil }
                 let text = PageText.dialogue(mine, rightToLeft: rightToLeft, spread: spreads[part.page] ?? false)
-                if !text.isEmpty { blocks.append(text) }
+                if !text.isEmpty {
+                    blocks.append(text)
+                    if !pagesWithText.contains(part.page) { pagesWithText.append(part.page) }
+                }
             }
             DispatchQueue.main.async {
-                guard let self, self.book === book else { return }
+                guard let self else { return }
+                self.copyingText = false
+                guard self.book === book else { return }
                 guard !blocks.isEmpty else {
                     NSSound.beep()
                     self.showToast(String(localized: "No text found on this page · ⇧⌘C copies the page image"))
@@ -432,10 +440,19 @@ final class ReaderController: ObservableObject {
                 }
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(blocks.joined(separator: "\n\n"), forType: .string)
-                self.showToast(String(localized: "Copied the text on page \(pagesLabel)"))
+                let label = pagesWithText.sorted().map { String($0 + 1) }.joined(separator: "–")
+                // 0.2.3까지는 ⌘C가 그림 복사였다. 처음 한 번은 그림 복사 키를 함께 알린다.
+                let hintKey = "copyText.hintShown"
+                if UserDefaults.standard.bool(forKey: hintKey) {
+                    self.showToast(String(localized: "Copied the text on page \(label)"))
+                } else {
+                    UserDefaults.standard.set(true, forKey: hintKey)
+                    self.showToast(String(localized: "Copied the text on page \(label) · ⇧⌘C copies the image"), seconds: 4)
+                }
             }
         }
     }
+    private var copyingText = false
 
     /// 대사 검색 결과로 간다. 찾은 줄을 잠깐 강조하고, 세로 보기의 긴 조각이면 그 줄이 보이게 내려간다.
     func showSearchHit(_ hit: PageText.Hit) {
