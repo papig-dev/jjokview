@@ -211,8 +211,15 @@ enum PageText {
     /// - 순서: 세로로 겹치는 말풍선끼리 한 줄(행)로 보고 행 안에서는 읽기 방향(오른쪽→왼쪽 책은 오른쪽 먼저), 행은 위에서 아래.
     ///   칸(패널) 경계는 모르므로 칸 배치가 복잡한 쪽에서는 순서가 틀릴 수 있다.
     /// - 거르기: 숫자·기호 한두 자뿐인 조각(쪽 번호 등)은 뺀다.
+    /// - 펼침면(두 쪽이 한 장으로 스캔된 가로 이미지, `spread`)은 반씩 나눠 한 쪽을 다 읽고 다음 쪽으로 간다. 나누지 않으면
+    ///   왼쪽 쪽 위와 오른쪽 쪽 위가 한 행으로 묶여, 왼쪽 쪽 아래 말풍선이 맨 뒤로 갔다(실제 사례).
     /// 말풍선 사이는 빈 줄.
-    static func dialogue(_ lines: [Line], rightToLeft: Bool) -> String {
+    static func dialogue(_ lines: [Line], rightToLeft: Bool, spread: Bool = false) -> String {
+        if spread {
+            let left = lines.filter { $0.box.midX < 0.5 }, right = lines.filter { $0.box.midX >= 0.5 }
+            return (rightToLeft ? [right, left] : [left, right])
+                .map { dialogue($0, rightToLeft: rightToLeft) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        }
         let kept = lines.filter { l in
             let core = l.text.filter { $0.isLetter || $0.isNumber }
             return !core.isEmpty && !(core.count <= 2 && core.allSatisfy(\.isNumber))

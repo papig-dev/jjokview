@@ -407,6 +407,11 @@ final class ReaderController: ObservableObject {
         guard !parts.isEmpty else { return }
         let known = pageText.pages
         let rightToLeft = settings.direction == .rightToLeft
+        // 펼침면(가로로 넓은 한 장)을 통째로 보는 중이면 쪽마다 나눠 읽는다.
+        let spreads: [Int: Bool] = Dictionary(parts.map { part in
+            let s = pipeline.knownSize(book: book, page: part.page)
+            return (part.page, part.half == .full && (s.map { $0.width > $0.height * 1.15 } ?? false))
+        }, uniquingKeysWith: { $0 || $1 })
         let pagesLabel = Set(parts.map(\.page)).sorted().map { String($0 + 1) }.joined(separator: "–")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var blocks: [String] = []
@@ -415,7 +420,7 @@ final class ReaderController: ObservableObject {
                 var lines = known.indices.contains(part.page) ? known[part.page] : nil
                 if lines == nil { lines = PageText.lines(of: book.pages[part.page]) }
                 let mine = (lines ?? []).filter { part.half == .full || SearchHighlightLayer.visible($0.box, in: part.half) != nil }
-                let text = PageText.dialogue(mine, rightToLeft: rightToLeft)
+                let text = PageText.dialogue(mine, rightToLeft: rightToLeft, spread: spreads[part.page] ?? false)
                 if !text.isEmpty { blocks.append(text) }
             }
             DispatchQueue.main.async {

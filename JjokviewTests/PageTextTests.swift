@@ -54,6 +54,13 @@ final class PageTextTests: XCTestCase {
         XCTAssertEqual(PageText.dialogue(lines, rightToLeft: true),
                        "오른쪽 위 말풍선입니다\n\n왼쪽 위 말풍선 첫 줄 다음 줄\n\n아래 말풍선")
         XCTAssertEqual(PageText.dialogue([line("7", x: 0.5, y: 0.9)], rightToLeft: false), "")
+        // 펼침면: 왼쪽 쪽을 위에서 아래까지 다 읽고 오른쪽 쪽으로(높이가 같아도 쪽을 넘지 않는다).
+        let spread = [
+            line("왼쪽 쪽 위", x: 0.1, y: 0.1, w: 0.15), line("오른쪽 쪽 위", x: 0.6, y: 0.1, w: 0.15),
+            line("왼쪽 쪽 아래", x: 0.3, y: 0.7, w: 0.15),
+        ]
+        XCTAssertEqual(PageText.dialogue(spread, rightToLeft: false, spread: true), "왼쪽 쪽 위\n\n왼쪽 쪽 아래\n\n오른쪽 쪽 위")
+        XCTAssertEqual(PageText.dialogue(spread, rightToLeft: true, spread: true), "오른쪽 쪽 위\n\n왼쪽 쪽 위\n\n왼쪽 쪽 아래")
     }
 
     /// 두 쪽 스캔을 반씩 볼 때 강조 상자는 그 반의 좌표로 바뀌고, 다른 반에 있으면 그리지 않는다.
