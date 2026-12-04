@@ -61,6 +61,16 @@ final class PageTextTests: XCTestCase {
         ]
         XCTAssertEqual(PageText.dialogue(spread, rightToLeft: false, spread: true), "왼쪽 쪽 위\n\n왼쪽 쪽 아래\n\n오른쪽 쪽 위")
         XCTAssertEqual(PageText.dialogue(spread, rightToLeft: true, spread: true), "오른쪽 쪽 위\n\n왼쪽 쪽 위\n\n왼쪽 쪽 아래")
+        // 다른 칸(가로로 멀리)에서 조금 더 위에 있는 말풍선은 같은 행으로 보고 읽기 방향대로.
+        let panels = [line("오른쪽 칸 조금 위", x: 0.8, y: 0.09, w: 0.1), line("왼쪽 칸", x: 0.5, y: 0.13, w: 0.1)]
+        XCTAssertEqual(PageText.dialogue(panels, rightToLeft: false), "왼쪽 칸\n\n오른쪽 칸 조금 위")
+        // 같은 칸에서 비스듬히 쌓인 말풍선(가로로 붙음)은 위의 것을 먼저.
+        let stacked = [line("위 말풍선", x: 0.10, y: 0.06, w: 0.08), line("아래 말풍선", x: 0.02, y: 0.11, w: 0.08)]
+        XCTAssertEqual(PageText.dialogue(stacked, rightToLeft: false), "위 말풍선\n\n아래 말풍선")
+        // 크게 그린 효과음은 옆 말풍선에 섞지 않는다.
+        let sfx = [line("다시는 생기지", x: 0.4, y: 0.40), line("않기를 바랄", x: 0.4, y: 0.42),
+                   PageText.Line("쾅", box: CGRect(x: 0.45, y: 0.41, width: 0.2, height: 0.15))]
+        XCTAssertEqual(PageText.dialogue(sfx, rightToLeft: false), "다시는 생기지 않기를 바랄\n\n쾅")
     }
 
     /// 두 쪽 스캔을 반씩 볼 때 강조 상자는 그 반의 좌표로 바뀌고, 다른 반에 있으면 그리지 않는다.

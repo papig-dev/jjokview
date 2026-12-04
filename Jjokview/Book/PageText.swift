@@ -208,7 +208,7 @@ enum PageText {
 
     /// ⌘C로 복사할 대사. 인식한 줄을 말풍선 단위로 묶어 한 문장으로 잇고(말풍선 안 줄바꿈 없앰), 읽는 순서로 놓는다.
     /// - 묶기: 위아래 간격이 줄 높이 정도 안이고 가로로 겹치는 줄끼리 한 말풍선.
-    /// - 순서: 세로로 겹치는 말풍선끼리 한 줄(행)로 보고 행 안에서는 읽기 방향(오른쪽→왼쪽 책은 오른쪽 먼저), 행은 위에서 아래.
+    /// - 순서: 세로로 겹치거나 바로 이어지는 말풍선끼리 한 줄(행)로 보고 행 안에서는 읽기 방향(오른쪽→왼쪽 책은 오른쪽 먼저), 행은 위에서 아래.
     ///   칸(패널) 경계는 모르므로 칸 배치가 복잡한 쪽에서는 순서가 틀릴 수 있다.
     /// - 거르기: 숫자·기호 한두 자뿐인 조각(쪽 번호 등)은 뺀다.
     /// - 펼침면(두 쪽이 한 장으로 스캔된 가로 이미지, `spread`)은 반씩 나눠 한 쪽을 다 읽고 다음 쪽으로 간다. 나누지 않으면
@@ -237,7 +237,9 @@ enum PageText {
                 let h = min(a.height, b.height)
                 let gap = max(a.minY, b.minY) - min(a.maxY, b.maxY)          // 음수면 위아래로 겹침
                 let overlapX = min(a.maxX, b.maxX) - max(a.minX, b.minX)
-                if gap <= h * 0.9, overlapX >= min(a.width, b.width) * 0.3 { parent[root(j)] = root(i) }
+                // 글자 크기가 크게 다른 줄(크게 그린 효과음)은 옆 말풍선에 섞지 않는다(대사 중간에 "쾅" 같은 효과음이 끼어들었다).
+                let sameSize = max(a.height, b.height) <= h * 1.8
+                if sameSize, gap <= h * 0.9, overlapX >= min(a.width, b.width) * 0.3 { parent[root(j)] = root(i) }
             }
         }
         var bubbles: [Int: [Line]] = [:]
@@ -251,8 +253,13 @@ enum PageText {
         // 행으로 나누고 행 안은 읽기 방향으로.
         var rows: [[(box: CGRect, text: String)]] = []
         for g in groups.sorted(by: { $0.box.minY < $1.box.minY }) {
+            // 같은 행: 위아래로 겹치거나, 높이가 조금(쪽 높이 4% 안) 어긋났지만 가로로 멀리 떨어진 경우(다른 칸).
+            // 겹칠 때만 묶으면 조금 더 위에 있는 오른쪽 칸 말풍선이 왼쪽 칸보다 먼저 와 이어지는 문장이 뒤집혔다.
+            // 가로로 붙어 있으면(같은 칸에서 비스듬히 쌓인 말풍선) 묶지 않고 위의 것을 먼저 읽는다.
             if let last = rows.last, let span = last.map(\.box).reduce(nil, { (r: CGRect?, b) in r.map { $0.union(b) } ?? b }),
-               min(span.maxY, g.box.maxY) - max(span.minY, g.box.minY) >= min(g.box.height, span.height) * 0.4 {
+               min(span.maxY, g.box.maxY) - max(span.minY, g.box.minY) >= min(g.box.height, span.height) * 0.4
+                || (g.box.minY - span.maxY <= 0.04
+                    && last.allSatisfy { max($0.box.minX, g.box.minX) - min($0.box.maxX, g.box.maxX) >= 0.1 }) {
                 rows[rows.count - 1].append(g)
             } else {
                 rows.append([g])
