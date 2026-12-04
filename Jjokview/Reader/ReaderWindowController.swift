@@ -377,7 +377,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         menu.addItem(.separator())
         add(.goToPage); add(.toggleAutoPlay); add(.toggleFullScreen)
         menu.addItem(.separator())
-        for (title, action) in [(String(localized: "Copy Page"), #selector(copy(_:))),
+        for (title, action) in [(String(localized: "Copy Text"), #selector(copy(_:))),
+                                (String(localized: "Copy Page Image"), #selector(copyPageImage(_:))),
                                 (String(localized: "Show in Finder"), #selector(showInFinder(_:)))] {
             let mi = NSMenuItem(title: title, action: action, keyEquivalent: "")
             mi.target = self
@@ -386,8 +387,11 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         return menu
     }
 
-    /// 편집 › 복사(⌘C): 지금 쪽의 원본 이미지를 클립보드로. 쪽 나누기 중이어도 원본 한 장 전체.
-    @objc func copy(_ sender: Any?) {
+    /// 편집 › 복사(⌘C): 지금 보이는 쪽의 글자(대사). 그림은 ⇧⌘C(0.2.3까지는 ⌘C가 그림이었다 — 사용자 요청으로 바꿈).
+    @objc func copy(_ sender: Any?) { controller.copyText() }
+
+    /// 편집 › 쪽 그림 복사(⇧⌘C): 지금 쪽의 원본 이미지를 클립보드로. 쪽 나누기 중이어도 원본 한 장 전체.
+    @objc func copyPageImage(_ sender: Any?) {
         guard let book = controller.book else { return }
         let page = controller.currentPage
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -439,7 +443,8 @@ final class ReaderWindowController: NSWindowController, NSWindowDelegate, NSTool
         }
         if item.action == #selector(deleteAllBookmarks(_:)) { return !c.bookmarks.isEmpty }
         if item.action == #selector(allowFolderAccess(_:)) { return c.hasBook }
-        if item.action == #selector(copy(_:)) || item.action == #selector(showInFinder(_:)) || item.action == #selector(findText(_:)) { return c.hasBook }
+        if item.action == #selector(copy(_:)) || item.action == #selector(copyPageImage(_:))
+            || item.action == #selector(showInFinder(_:)) || item.action == #selector(findText(_:)) { return c.hasBook }
         guard let action = item.representedObject as? KeyAction else { return true }
         let s = c.settings
         switch action {

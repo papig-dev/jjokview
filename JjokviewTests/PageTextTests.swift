@@ -65,6 +65,19 @@ final class PageTextTests: XCTestCase {
         }
     }
 
+    /// 괄호 속 한자는 번체 중국어로 다시 읽어 바꾸고, 괄호 속이 한글이면 그대로 둔다.
+    func testHanjaInParenthesesIsReread() {
+        let image = render(["도서관(圖書館)의 비밀", "오늘은 (추석 특집호) 입니다", "그는 (웃음) 떠났다", "이건 칼(검)이다"],
+                           width: 700, height: 500, top: 100, fontSize: 34)
+        let lines = PageText.recognize(image, languages: ["ko-KR", "en-US"]) ?? []
+        let text = lines.map(\.text).joined(separator: " / ")
+        XCTAssertTrue(text.contains("圖書館"), text)
+        XCTAssertTrue(text.contains("추석"), text)
+        XCTAssertTrue(text.contains("(웃음)"), text)
+        XCTAssertTrue(text.contains("(검)"), text)
+        XCTAssertFalse(PageText.search("도서관", in: [lines]).isEmpty, text)
+    }
+
     /// 세로로 긴 웹툰 조각은 띠로 잘라 읽는다. 맨 아래 대사까지 읽혀야 한다.
     func testTallStripIsReadInBands() {
         let image = render(["마지막 화의 대사입니다"], width: 600, height: 9000, top: 8700, fontSize: 24)

@@ -40,6 +40,12 @@ enum DebugDriver {
                     }
                 }
             }
+        case "copytext":   // ⌘C와 같은 경로. 1.5초 뒤 클립보드 글자 앞부분을 로그로
+            wc?.controller.copyText()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let s = NSPasteboard.general.string(forType: .string) ?? "(none)"
+                Logger(subsystem: "dev.papig.jjokview", category: "debug").notice("JVSEARCH clipboard=\(String(s.prefix(80)).replacingOccurrences(of: "\n", with: " / "), privacy: .public)")
+            }
         case "textreset":   // 저장된 인식 결과를 지우고 이 권을 처음부터 다시 읽는다
             if let c = wc?.controller, let book = c.book {
                 PageTextCache.remove(book.fingerprint)

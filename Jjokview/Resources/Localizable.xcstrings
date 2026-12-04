@@ -627,7 +627,18 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld쪽을 복사했습니다"
+            "value": "%lld쪽 그림을 복사했습니다"
+          }
+        }
+      }
+    },
+    "Copied the text on page %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@쪽 글자를 복사했습니다"
           }
         }
       }
@@ -643,13 +654,24 @@
         }
       }
     },
-    "Copy Page": {
+    "Copy Page Image": {
       "extractionState": "manual",
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "쪽 복사"
+            "value": "쪽 그림 복사"
+          }
+        }
+      }
+    },
+    "Copy Text": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "글자 복사"
           }
         }
       }
@@ -1574,6 +1596,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "아직 찾은 쪽이 없습니다"
+          }
+        }
+      }
+    },
+    "No text found on this page · ⇧⌘C copies the page image": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 쪽에서 글자를 찾지 못했습니다 · ⇧⌘C로 그림 복사"
           }
         }
       }

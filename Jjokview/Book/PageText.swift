@@ -117,13 +117,91 @@ enum PageText {
             #endif
             return nil
         }
+        let hanja = languages.first == "ko-KR"
         return (request.results ?? []).compactMap { o in
             guard let c = o.topCandidates(1).first, c.confidence > 0.3 else { return nil }
             // Vision은 왼쪽 아래가 원점이다.
             let b = o.boundingBox
-            return Line(c.string.precomposedStringWithCanonicalMapping,
+            let text = hanja ? withHanja(c, line: b, in: image) : c.string
+            return Line(text.precomposedStringWithCanonicalMapping,
                         box: CGRect(x: b.minX, y: 1 - b.maxY, width: b.width, height: b.height))
         }
+    }
+
+    /// "도서관(圖書館)"처럼 괄호 속 한자는 한국어 인식기가 못 읽는다(엉뚱한 한글·기호·영문으로 나온다). 한·중 언어를 같이
+    /// 줘도 한국어 쪽이 무시하고, 중국어를 앞에 두면 한글을 못 읽는다(실측). 그래서 괄호가 있는 줄을 잘라 번체 중국어로 한 번 더 읽고,
+    /// 괄호 수가 같을 때 괄호마다 바꿀지 정한다:
+    /// - 중국어 쪽 괄호 안이 모두 한자여야 한다.
+    /// - 한국어 쪽이 한글만이면 그 부분을 잘라 한국어로 다시 읽어 같은 글자가 나오는지 본다. 진짜 한글("(웃음)", "(검)",
+    ///   "(추석 특집호)")은 다시 읽어도 같고 한국어 확신도가 높다. 한자를 잘못 읽어 생긴 한글은 달라지거나 확신도가 낮다.
+    /// 만화 한 권의 괄호 30여 곳에서 한자 이름·용어 대부분이 살아났고, 한자 자체를 틀리게 읽은 곳이 몇 군데 있었다(2026-12 실측).
+    /// 닫는 괄호를 못 읽은 줄은 고칠 수 없다.
+    private static func withHanja(_ c: VNRecognizedText, line box: CGRect, in image: CGImage) -> String {
+        let s = c.string
+        let ko = parenGroups(s)
+        guard !ko.isEmpty else { return s }
+        let W = CGFloat(image.width), H = CGFloat(image.height)
+        let bounds = CGRect(x: 0, y: 0, width: W, height: H)
+        func crop(_ b: CGRect, pad: CGFloat) -> CGImage? {
+            let r = CGRect(x: b.minX * W, y: (1 - b.maxY) * H, width: b.width * W, height: b.height * H)
+                .insetBy(dx: -pad, dy: -pad).intersection(bounds).integral
+            return r.width >= 4 && r.height >= 4 ? image.cropping(to: r) : nil
+        }
+        guard let lineImage = crop(box, pad: 8) else { return s }
+        let zh = parenGroups(reread(lineImage, ["zh-Hant"]).text)
+        guard zh.count == ko.count else { return s }
+        var out = ""
+        var idx = s.startIndex
+        var n = 0
+        while let open = s[idx...].firstIndex(of: "("), let close = s[open...].firstIndex(of: ")"), n < ko.count {
+            let inner = s.index(after: open)..<close
+            out += s[idx...open]
+            var keep = String(s[inner])
+            let han = zh[n].unicodeScalars.filter { !"!！?？ ".unicodeScalars.contains($0) }
+            if !han.isEmpty, han.allSatisfy({ $0.properties.isIdeographic }) {
+                var hangulStable = false
+                if !keep.isEmpty, keep.unicodeScalars.allSatisfy({ (0xAC00...0xD7A3).contains($0.value) || $0 == " " }),
+                   let bb = (try? c.boundingBox(for: inner))?.boundingBox {
+                    // 잘라 낸 경계에 민감해서 여백을 두 가지로 잘라 본다. 한 번이라도 같은 한글이 나오고 그 확신도가
+                    // 한자로 읽은 것보다 낮지 않으면 한글로 둔다. 한자를 늘 같은 한글로 잘못 읽는 경우가 있어(같은 글자가
+                    // 다시 나옴) 확신도까지 본다.
+                    let want = keep.filter(\.isLetter)
+                    hangulStable = [4, 10].contains { pad in
+                        guard let part = crop(bb, pad: CGFloat(pad)) else { return false }
+                        let k = reread(part, ["ko-KR"])
+                        return k.text.filter(\.isLetter).contains(want) && k.confidence >= reread(part, ["zh-Hant"]).confidence
+                    }
+                }
+                if !hangulStable { keep = String(String.UnicodeScalarView(han)) }
+            }
+            out += keep + ")"
+            idx = s.index(after: close)
+            n += 1
+        }
+        return out + s[idx...]
+    }
+
+    /// 괄호(반각·전각) 안 글자들, 나온 순서대로. 닫히지 않은 괄호는 세지 않는다.
+    static func parenGroups(_ s: String) -> [String] {
+        var out: [String] = []
+        var cur: String?
+        for ch in s {
+            if ch == "(" || ch == "（" { cur = "" } else if ch == ")" || ch == "）" {
+                if let c = cur { out.append(c) }
+                cur = nil
+            } else if cur != nil { cur!.append(ch) }
+        }
+        return out
+    }
+
+    private static func reread(_ image: CGImage, _ languages: [String]) -> (text: String, confidence: Float) {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = languages
+        request.usesLanguageCorrection = false
+        guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { return ("", 0) }
+        let cs = (request.results ?? []).compactMap { $0.topCandidates(1).first }
+        return (cs.map(\.string).joined(), cs.map(\.confidence).min() ?? 0)
     }
 
     // MARK: - 검색
@@ -212,8 +290,8 @@ enum PageTextCache {
         var languages: [String]
         var pages: [String: [PageText.Line]]
     }
-    /// 2: 줄 위치 추가.
-    private static let version = 2
+    /// 2: 줄 위치 추가. 3: 괄호 속 한자 다시 읽기.
+    private static let version = 3
 
     static var directory: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]

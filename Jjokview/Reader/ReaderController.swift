@@ -399,6 +399,38 @@ final class ReaderController: ObservableObject {
     /// 강조할 줄이 화면에 보이게 스크롤한다(읽기 화면이 단다). 확대했거나 세로 보기에서 줄이 화면 밖일 때.
     var revealSearchHighlight: ((SearchHighlight) -> Void)?
 
+    /// ⌘C: 지금 보이는 쪽의 글자(대사)를 복사한다. 두 쪽이면 읽는 순서대로, 반쪽이면 그 반의 줄만.
+    /// 아직 안 읽은 쪽(또는 대사 검색을 꺼 둔 경우)은 누를 때 그 쪽만 바로 읽는다. 글자가 없으면 그림으로 대신하지 않고 알린다.
+    func copyText() {
+        guard let book else { return }
+        let parts = settings.layout == .vertical ? [PagePart(page: currentPage, half: .full)] : currentView
+        guard !parts.isEmpty else { return }
+        let known = pageText.pages
+        let pagesLabel = Set(parts.map(\.page)).sorted().map { String($0 + 1) }.joined(separator: "–")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var blocks: [String] = []
+            for part in parts {
+                guard book.pages.indices.contains(part.page) else { continue }
+                var lines = known.indices.contains(part.page) ? known[part.page] : nil
+                if lines == nil { lines = PageText.lines(of: book.pages[part.page]) }
+                let mine = (lines ?? []).filter { part.half == .full || SearchHighlightLayer.visible($0.box, in: part.half) != nil }
+                let text = mine.map(\.text).joined(separator: "\n")
+                if !text.isEmpty { blocks.append(text) }
+            }
+            DispatchQueue.main.async {
+                guard let self, self.book === book else { return }
+                guard !blocks.isEmpty else {
+                    NSSound.beep()
+                    self.showToast(String(localized: "No text found on this page · ⇧⌘C copies the page image"))
+                    return
+                }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(blocks.joined(separator: "\n\n"), forType: .string)
+                self.showToast(String(localized: "Copied the text on page \(pagesLabel)"))
+            }
+        }
+    }
+
     /// 대사 검색 결과로 간다. 찾은 줄을 잠깐 강조하고, 세로 보기의 긴 조각이면 그 줄이 보이게 내려간다.
     func showSearchHit(_ hit: PageText.Hit) {
         guard let book, book.pages.indices.contains(hit.page) else { return }

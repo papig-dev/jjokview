@@ -32,7 +32,7 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 - 마우스: 화면 왼쪽·오른쪽을 클릭해 넘깁니다(오른쪽→왼쪽 책은 왼쪽이 다음, 세로 보기는 아래쪽이 다음).
   꿀뷰식(왼쪽 버튼 다음, 오른쪽 버튼 이전)도 설정에서 고를 수 있습니다. 확대한 쪽은 끌어서 옮깁니다.
 - 배경색(검은색·짙은 회색·흰색)은 설정에서 고릅니다. 보기 → 도구 막대 가리기(⌥⌘T). 전체 화면에서는 도구 막대와 메뉴 막대가 자동으로 숨습니다.
-- ⌘C로 지금 쪽 이미지를 복사하고, ⇧⌘R로 Finder에서 봅니다.
+- ⌘C로 지금 보이는 쪽의 글자(대사)를, ⇧⌘C로 쪽 그림을 복사합니다. ⇧⌘R로 Finder에서 봅니다.
 
 **선명도(E)**
 | 방식 | 설명 |
@@ -80,6 +80,7 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 | 자동 넘기기 / 느리게 / 빠르게 | P / `,` / `.` |
 | 선명도 바꾸기 | E |
 | 대사 검색 | ⌘F |
+| 글자 복사 / 쪽 그림 복사 | ⌘C / ⇧⌘C |
 | 전체 화면 | F, Return, ⌃⌘F |
 
 전체 목록은 도움말 → 키보드 단축키(⌘/)에서 볼 수 있습니다.
@@ -148,7 +149,7 @@ MIT. 앱 아이콘도 이 프로젝트에서 직접 만든 것으로 같은 라�
 - Mouse: click the left or right side to turn pages. In right-to-left books the left side is next, and in vertical view the lower half is next.
   Honeyview-style clicks (left button next, right button previous) are available in Settings. Drag to move a zoomed page.
 - Background color (black, dark gray, white) in Settings. View → Hide Toolbar (⌥⌘T). In full screen the toolbar and menu bar hide automatically.
-- ⌘C copies the current page image; ⇧⌘R shows the file in Finder.
+- ⌘C copies the text (dialogue) on the visible page, ⇧⌘C copies the page image, and ⇧⌘R shows the file in Finder.
 
 **Sharpen (E)**
 | Mode | What it does |
