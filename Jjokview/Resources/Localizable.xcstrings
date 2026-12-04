@@ -796,6 +796,17 @@
         }
       }
     },
+    "Dialogue Search (⌘F)": {
+      "extractionState": "manual",
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "대사 검색 (⌘F)"
+          }
+        }
+      }
+    },
     "Dialogue search is off": {
       "extractionState": "manual",
       "localizations": {
@@ -1139,7 +1150,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "글자 하나가 다른 곳입니다(인식 오류일 수 있음)."
+            "value": "한 글자만 다르게 찾은 결과입니다. 글자 인식이 잘못 읽었을 수 있습니다."
           }
         }
       }
@@ -1934,7 +1945,7 @@
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "쪽 글자를 인식해 대사 검색 쓰기 (⌘F)"
+            "value": "쪽 글자 인식으로 대사 검색 (⌘F)"
           }
         }
       }
@@ -2077,17 +2088,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "검색"
-          }
-        }
-      }
-    },
-    "Search (⌘F)": {
-      "extractionState": "manual",
-      "localizations": {
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "검색 (⌘F)"
           }
         }
       }

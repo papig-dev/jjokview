@@ -68,22 +68,21 @@ final class PageTextIndexer: ObservableObject {
             self.publish(result, gen, finished: false)
             var fresh = 0
             var failed = 0
-            defer {
-                // 끝까지 읽었든 도중에 멈췄든(권 바꿈·설정 끔) 읽은 만큼은 남긴다.
-                if persist, fresh > 0, self.isEnabled() { PageTextCache.save(key, languages: languages, pages: saved) }
-            }
+            // 끝까지 읽었든 도중에 멈췄든(권 바꿈) 읽은 만큼은 남긴다. 설정을 끈 뒤에는 쓰지 않는다(`save`가 잠금 안에서 확인).
+            let save = { if persist, fresh > 0 { PageTextCache.save(key, languages: languages, pages: saved, if: self.isEnabled) } }
             for i in order where result[i] == nil {
-                guard self.isCurrent(gen) else { self.trace("cancelled gen=\(gen) before page \(i)"); return }
+                guard self.isCurrent(gen) else { self.trace("cancelled gen=\(gen) before page \(i)"); save(); return }
                 let lines = autoreleasepool {
                     PageText.lines(of: book.pages[i], languages: languages) { !self.isCurrent(gen) }
                 }
-                guard self.isCurrent(gen) else { self.trace("cancelled gen=\(gen) in page \(i)"); return }   // 띠 도중에 멈춘 쪽은 덜 읽었으니 버린다
+                guard self.isCurrent(gen) else { self.trace("cancelled gen=\(gen) in page \(i)"); save(); return }   // 띠 도중에 멈춘 쪽은 덜 읽었으니 버린다
                 result[i] = lines ?? []          // 못 읽은 쪽은 이번에는 빈 쪽으로 두고, 저장하지 않아 다음에 다시 읽는다
                 if let lines { saved[book.pages[i].id] = lines } else { failed += 1 }
                 fresh += 1
                 if fresh % 4 == 0 { self.publish(result, gen, finished: false) }
-                if persist, fresh % 20 == 0 { PageTextCache.save(key, languages: languages, pages: saved) }
+                if fresh % 20 == 0 { save() }
             }
+            save()   // 다 읽었다고 알리기 전에 저장을 끝낸다
             self.trace("finished gen=\(gen) fresh=\(fresh) failed=\(failed)")
             self.publish(result, gen, finished: true)
         }

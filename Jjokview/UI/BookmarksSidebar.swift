@@ -19,7 +19,7 @@ struct BookmarksSidebar: View {
                 Picker(selection: $tab) {
                     Label("Bookmarks", systemImage: "bookmark").labelStyle(.iconOnly).help(Text("Bookmarks")).tag("bookmarks")
                     Label("Page List", systemImage: "square.grid.2x2").labelStyle(.iconOnly).help(Text("Page List")).tag("pages")
-                    Label("Search", systemImage: "magnifyingglass").labelStyle(.iconOnly).help(Text("Search (⌘F)")).tag("search")
+                    Label("Search", systemImage: "magnifyingglass").labelStyle(.iconOnly).help(Text("Dialogue Search (⌘F)")).tag("search")
                 } label: { EmptyView() }
                 .pickerStyle(.segmented)
                 .labelsHidden()

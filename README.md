@@ -51,7 +51,7 @@ A comic and webtoon viewer for macOS. Opens archives and folders directly, witho
 - 같은 시리즈에 내용이 똑같은 파일(예: 18권 파일이 사실은 17권)이 있으면 열 때 알려줍니다.
 
 **대사 검색(⌘F)**
-- 말풍선 대사로 쪽을 찾습니다. 사이드바 "검색"에 말을 넣으면 그 말이 나오는 쪽이 썸네일과 대사 한 줄로 뜨고, 누르면 그 쪽으로 갑니다.
+- 말풍선 대사로 쪽을 찾습니다. 사이드바의 검색 탭(돋보기)에 말을 넣으면 그 말이 나오는 쪽이 썸네일과 대사 한 줄로 뜨고, 누르면 그 쪽으로 갑니다.
 - 책을 열면 맥에 내장된 글자 인식으로 쪽 글자를 백그라운드에서 차례로 읽습니다(만화 한 권 약 30초). 다음부터는 바로 검색됩니다.
 - 결과를 눌러 간 쪽에서는 찾은 줄을 노란 상자로 잠깐 보여줍니다.
 - 띄어쓰기는 무시하고, 네 글자 이상이면 한 글자가 잘못 읽힌 것도 찾습니다(맨 아래에 "비슷함"으로). 크게 그린 효과음이나 세로 글씨는 놓칠 수 있습니다.
@@ -167,7 +167,7 @@ Each mode has its own strength setting, from 0 to 100%, in Settings.
 - If a series folder contains the same file twice (say, volume 18 is really a copy of volume 17), you're told when you open it.
 
 **Dialogue search (⌘F)**
-- Find pages by the words in speech bubbles. Type in the sidebar's Search tab to see each matching page with a thumbnail and the line, then click to go there.
+- Find pages by the words in speech bubbles. Type in the sidebar's Search tab (magnifying glass) to see each matching page with a thumbnail and the line, then click to go there.
 - When you open a book, its pages are read in the background with the Mac's built-in text recognition (about 30 seconds for a manga volume). After that, searches are instant.
 - On the page you jump to, the matching line is briefly outlined in yellow.
 - Spacing is ignored, and for four or more letters a single misread letter is tolerated (listed last as "similar"). Large sound effects and vertical text may be missed.

@@ -232,12 +232,25 @@ enum PageTextCache {
         return f.pages
     }
 
-    static func remove(_ key: String) { try? FileManager.default.removeItem(at: url(key)) }
+    /// 저장과 지우기를 한 줄로 세운다. 설정을 끄는 순간 진행 중이던 저장이 지운 폴더를 다시 만들지 않게,
+    /// 저장은 잠금 안에서 켜짐을 다시 확인한다.
+    private static let lock = NSLock()
 
-    static func removeAll() { try? FileManager.default.removeItem(at: directory) }
+    static func remove(_ key: String) {
+        lock.lock(); defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: url(key))
+    }
 
-    static func save(_ key: String, languages: [String], pages: [String: [PageText.Line]]) {
+    static func removeAll() {
+        lock.lock(); defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    static func save(_ key: String, languages: [String], pages: [String: [PageText.Line]],
+                     if enabled: () -> Bool = { PageTextPreferences.enabled }) {
         guard let data = try? JSONEncoder().encode(File(version: version, languages: languages, pages: pages)) else { return }
+        lock.lock(); defer { lock.unlock() }
+        guard enabled() else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? data.write(to: url(key), options: .atomic)
     }

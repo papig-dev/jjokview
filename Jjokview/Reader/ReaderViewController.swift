@@ -107,6 +107,10 @@ final class ReaderViewController: NSViewController {
         // 클릭도 스페이스처럼 쪽이 화면보다 크면 먼저 아래(위)로 스크롤한다(안 하면 확대 중 아래쪽을 건너뛴다).
         controller.clickTurn = { [weak self] forward in self?.perform(forward ? .nextPage : .previousPage, scrollFirst: true) }
         controller.onDisplayChange = { [weak self] in self?.refresh() }
+        controller.revealSearchHighlight = { [weak self] h in
+            guard let self else { return }
+            if self.controller.settings.layout == .vertical { self.strip.reveal(h) } else { self.spread.reveal(h) }
+        }
         // @Published는 값이 바뀌기 직전에 알린다. 바뀐 뒤에 처리하도록 다음 차례로 미룬다.
         controller.$autoPlaying.removeDuplicates().sink { [weak self] on in
             DispatchQueue.main.async { self?.updateAutoPlay(on) }

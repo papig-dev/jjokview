@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// 세로 스크롤(웹툰). 웹툰 다운로드는 폭 690px·높이 1600px 조각이 회차당 50~100장이라
 /// 이어 붙이면 12만 px가 넘는다(실측). 조각을 간격 없이 붙이고, 높이를 화면 픽셀 단위로
@@ -78,6 +79,26 @@ final class StripScrollView: NSScrollView {
         if keepAnchor { scrollToAnchor() }
         suppressReport = false
         updateVisible()
+    }
+
+    /// 검색 결과로 온 줄이 화면 밖이면 그 줄이 보이게 스크롤한다(긴 조각 안의 말풍선, 가로 맞춤으로 크게 본 쪽).
+    func reveal(_ h: SearchHighlight) {
+        guard frames.indices.contains(h.page), !h.boxes.isEmpty else { return }
+        let f = frames[h.page]
+        let top = h.boxes.map(\.minY).min() ?? 0, bottom = h.boxes.map(\.maxY).max() ?? 0
+        let line = CGRect(x: 0, y: f.minY + top * f.height, width: f.width, height: max((bottom - top) * f.height, 1))
+        let before = contentView.bounds
+        defer {
+            #if DEBUG
+            Logger(subsystem: "dev.papig.jjokview", category: "debug").notice(
+                "JVSEARCH reveal line=\(Int(line.minY), privacy: .public)-\(Int(line.maxY), privacy: .public) before=\(Int(before.minY), privacy: .public)-\(Int(before.maxY), privacy: .public) after=\(Int(self.contentView.bounds.minY), privacy: .public)-\(Int(self.contentView.bounds.maxY), privacy: .public)")
+            #endif
+        }
+        guard !contentView.bounds.contains(line) else { return }
+        // 줄이 화면 위쪽 1/4 즈음에 오게.
+        let y = max(f.minY, line.minY - contentView.bounds.height / 4)
+        contentView.scroll(to: NSPoint(x: contentView.bounds.minX, y: min(y, max(doc.frame.height - contentView.bounds.height, 0))))
+        reflectScrolledClipView(contentView)
     }
 
     func scrollToAnchor() {

@@ -43,6 +43,7 @@ struct TextSearchView: View {
             TextField("Search dialogue", text: $controller.searchQuery)
                 .textFieldStyle(.plain)
                 .focused($fieldFocused)
+                .disabled(!enabled)
                 .onSubmit { if let first = hits.first { open(first) } }
                 .onExitCommand { query.isEmpty ? controller.focusReader?() : (controller.searchQuery = "") }
             if !query.isEmpty {

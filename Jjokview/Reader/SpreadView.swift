@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// 확대했을 때 문서가 창보다 작으면 가운데에 놓는다.
 final class CenteringClipView: NSClipView {
@@ -155,6 +156,29 @@ final class SpreadScrollView: NSScrollView {
         CATransaction.commit()
         if resetScroll { scrollToStart() } else { recenter() }
         prefetch()
+    }
+
+    /// 검색 결과로 온 줄이 화면 밖이면(확대했을 때) 그 줄이 보이게 스크롤한다.
+    func reveal(_ h: SearchHighlight) {
+        guard let controller else { return }
+        let view = SpreadLayout.visualOrder(controller.currentView, direction: controller.settings.direction)
+        var target: CGRect?
+        for (i, part) in view.enumerated() where part.page == h.page && i < partLayers.count {
+            let f = partLayers[i].frame
+            for box in h.boxes {
+                guard let r = SearchHighlightLayer.visible(box, in: part.half) else { continue }
+                let rect = CGRect(x: f.minX + r.minX * f.width, y: f.minY + r.minY * f.height,
+                                  width: r.width * f.width, height: r.height * f.height)
+                target = target.map { $0.union(rect) } ?? rect
+            }
+        }
+        guard let target else { return }
+        let before = contentView.bounds
+        doc.scrollToVisible(target.insetBy(dx: -40, dy: -60))
+        #if DEBUG
+        Logger(subsystem: "dev.papig.jjokview", category: "debug").notice(
+            "JVSEARCH spread-reveal line=\(Int(target.minY), privacy: .public)-\(Int(target.maxY), privacy: .public) mag=\(self.magnification, privacy: .public) before=\(Int(before.minY), privacy: .public)-\(Int(before.maxY), privacy: .public) after=\(Int(self.contentView.bounds.minY), privacy: .public)-\(Int(self.contentView.bounds.maxY), privacy: .public)")
+        #endif
     }
 
     /// 읽기 시작 위치로 스크롤(오른쪽→왼쪽이면 오른쪽 위).

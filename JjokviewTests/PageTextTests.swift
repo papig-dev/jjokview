@@ -140,7 +140,8 @@ final class PageTextTests: XCTestCase {
         let indexer = PageTextIndexer(isEnabled: { true })
         for book in [encrypted, plain] {
             indexer.start(book)
-            let deadline = Date().addingTimeInterval(30)
+            // 빌드 직후 첫 Vision 호출은 모델을 올리느라 30초를 넘기기도 한다.
+            let deadline = Date().addingTimeInterval(120)
             while indexer.isRunning, Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
             XCTAssertEqual(indexer.done, book.pages.count)
         }

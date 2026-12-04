@@ -80,7 +80,10 @@ struct GeneralSettings: View {
             }
             Section {
                 Toggle("Recognize page text for Dialogue Search (⌘F)", isOn: $textSearch)
-                    .onChange(of: textSearch) { _, _ in NotificationCenter.default.post(name: PageTextPreferences.didChange, object: nil) }
+                    .onChange(of: textSearch) { _, on in
+                        if !on { PageTextCache.removeAll() }   // 책을 연 창이 없어도 지운다
+                        NotificationCenter.default.post(name: PageTextPreferences.didChange, object: nil)
+                    }
             } header: {
                 Text("Dialogue Search")
             } footer: {

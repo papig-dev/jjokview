@@ -26,6 +26,20 @@ enum DebugDriver {
         case "sidebar": wc?.showSidebar()
         case "find": wc?.findText(nil)                       // 편집 > 대사 찾기(⌘F)
         case "search": wc?.controller.searchQuery = arg     // search:보물
+        case "searchopen":   // searchopen:2 = 검색 결과 두 번째를 누른 것처럼
+            if let c = wc?.controller {
+                let hits = c.pageText.search(c.searchQuery)
+                let n = (Int(arg) ?? 1) - 1
+                if hits.indices.contains(n) {
+                    c.showSearchHit(hits[n])
+                    let h = hits[n]
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        let line = "JVSEARCH opened p\(h.page + 1) boxes=\(h.boxes.map { String(format: "%.2f-%.2f", $0.minY, $0.maxY) }) "
+                            + "now page=\(c.currentPage + 1) highlight=\(c.searchHighlight != nil) \(wc?.reader.debugState ?? "")"
+                        Logger(subsystem: "dev.papig.jjokview", category: "debug").notice("\(line, privacy: .public)")
+                    }
+                }
+            }
         case "textreset":   // 저장된 인식 결과를 지우고 이 권을 처음부터 다시 읽는다
             if let c = wc?.controller, let book = c.book {
                 PageTextCache.remove(book.fingerprint)

@@ -78,10 +78,8 @@ final class ReaderController: ObservableObject {
         // 설정에서 대사 검색 글자 인식을 켜고 끄면 지금 권부터 따른다.
         NotificationCenter.default.addObserver(forName: PageTextPreferences.didChange, object: nil, queue: .main) { [weak self] _ in
             guard let self, let book = self.book else { return }
-            if PageTextPreferences.enabled { self.pageText.start(book, from: self.currentPage) } else {
-                self.pageText.stop()
-                PageTextCache.removeAll()   // 끄면 저장해 둔 글자도 지운다
-            }
+            // 저장분 지우기는 설정 창이 한다(책을 연 창이 없어도 지워야 하므로).
+            if PageTextPreferences.enabled { self.pageText.start(book, from: self.currentPage) } else { self.pageText.stop() }
         }
         // RAR/7z는 풀어야 크기를 알 수 있다. 새로 알게 되면 (몰아서) 다시 배치한다.
         pipeline.onSizeLearned = { [weak self] key in
@@ -298,8 +296,7 @@ final class ReaderController: ObservableObject {
         let long = notes.contains { $0.count > 60 }
         if !notes.isEmpty { showToast(notes.joined(separator: "\n"), seconds: long ? 6.5 : notes.count > 1 ? 4.5 : 2.5) }
         measureSizes(book)
-        if pageText.total != book.pages.count || lastIndexedKey != book.cacheKey { pageText.start(book, from: currentPage) }
-        lastIndexedKey = book.cacheKey
+        pageText.start(book, from: currentPage)   // 같은 책을 다시 열어도 새로(지난번에 실패한 쪽을 다시 읽는다, 저장분은 바로 불러온다)
     }
 
     /// 앞쪽 몇 장의 세로/가로 비율 중앙값으로 웹툰인지 본다. 첫 장은 가로로 긴 제목 띠인 경우가 있어
@@ -399,7 +396,8 @@ final class ReaderController: ObservableObject {
         onDisplayChange?()
     }
 
-    private var lastIndexedKey: String?
+    /// 강조할 줄이 화면에 보이게 스크롤한다(읽기 화면이 단다). 확대했거나 세로 보기에서 줄이 화면 밖일 때.
+    var revealSearchHighlight: ((SearchHighlight) -> Void)?
 
     /// 대사 검색 결과로 간다. 찾은 줄을 잠깐 강조하고, 세로 보기의 긴 조각이면 그 줄이 보이게 내려간다.
     func showSearchHit(_ hit: PageText.Hit) {
@@ -407,19 +405,17 @@ final class ReaderController: ObservableObject {
         Self.highlightCounter += 1
         searchHighlight = hit.boxes.isEmpty ? nil
             : SearchHighlight(id: Self.highlightCounter, bookKey: book.cacheKey, page: hit.page, boxes: hit.boxes)
-        let top = hit.boxes.map(\.minY).min() ?? 0
-        let size = pipeline.knownSize(book: book, page: hit.page)
-        let tall = size.map { $0.height > $0.width * 2 } ?? false
-        if settings.layout == .vertical, tall, top > 0.1 {
-            // 화면 위쪽에 약간 여유를 두고 그 줄이 오게(쪽 높이 기준 비율).
-            verticalAnchor = (hit.page, max(0, top - 0.03))
-            verticalAtEnd = false
-            pendingAnchor = nil
-            savePosition()
-            onDisplayChange?()
+        // 두 쪽 스캔을 반씩 보는 중이면 찾은 줄이 있는 반으로 간다(앞 반으로만 가면 뒤 반의 줄은 안 보였다).
+        if settings.layout != .vertical, let box = hit.boxes.first,
+           let v = layout.views.firstIndex(where: { view in
+               view.contains { $0.page == hit.page && SearchHighlightLayer.visible(box, in: $0.half) != nil }
+           }) {
+            go(toView: v)
         } else {
             goToPage(hit.page)
         }
+        // 쪽을 바꾼 화면이 자리를 잡은 뒤, 줄이 화면 밖이면 그 줄까지 스크롤한다.
+        if let h = searchHighlight { DispatchQueue.main.async { [weak self] in self?.revealSearchHighlight?(h) } }
         highlightWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.searchHighlight = nil }
         highlightWork = work
