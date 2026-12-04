@@ -26,12 +26,18 @@ enum DebugDriver {
         case "sidebar": wc?.showSidebar()
         case "find": wc?.findText(nil)                       // 편집 > 대사 찾기(⌘F)
         case "search": wc?.controller.searchQuery = arg     // search:보물
+        case "textreset":   // 저장된 인식 결과를 지우고 이 권을 처음부터 다시 읽는다
+            if let c = wc?.controller, let book = c.book {
+                PageTextCache.remove(book.fingerprint)
+                c.pageText.start(book, from: c.currentPage)
+            }
         case "searchlog":   // 검색 상태를 시스템 로그로(컨테이너 스냅샷을 못 읽는 환경용)
             if let c = wc?.controller {
                 let hits = PageText.search(c.searchQuery, in: c.pageText.pages)
                 let tab = UserDefaults.standard.string(forKey: "sidebar.tab") ?? "-"
                 let collapsed = (wc?.window?.contentViewController as? NSSplitViewController)?.splitViewItems.first?.isCollapsed ?? true
-                let line = "JVSEARCH tab=\(tab) collapsed=\(collapsed) read=\(c.pageText.done)/\(c.pageText.total) running=\(c.pageText.isRunning) "
+                let nonEmpty = c.pageText.pages.filter { !($0?.isEmpty ?? true) }.count
+                let line = "JVSEARCH nonEmpty=\(nonEmpty) tab=\(tab) collapsed=\(collapsed) read=\(c.pageText.done)/\(c.pageText.total) running=\(c.pageText.isRunning) "
                     + "query=\(c.searchQuery) responder=\(wc?.window?.firstResponder.map { String(describing: type(of: $0)) } ?? "nil") page=\(c.currentPage + 1) hits="
                     + hits.map { "p\($0.page + 1)\($0.approximate ? "~" : ""):\($0.snippet)" }.joined(separator: " | ")
                 Logger(subsystem: "dev.papig.jjokview", category: "debug").notice("\(line, privacy: .public)")

@@ -45,7 +45,8 @@ enum PageText {
         }
     }
 
-    /// 한 쪽의 글자 줄. 이미지를 못 풀면 nil. `isCancelled`는 띠마다 확인한다(긴 웹툰 조각 하나가 수십 번 인식된다).
+    /// 한 쪽의 글자 줄. 이미지를 못 풀거나 인식이 실패하면 nil(글자 없는 쪽과 구별해, 실패를 "빈 쪽"으로 저장하지 않는다).
+    /// `isCancelled`는 띠마다 확인한다(긴 웹툰 조각 하나가 수십 번 인식된다).
     static func lines(of page: Page, languages: [String] = PageText.languages,
                       isCancelled: () -> Bool = { false }) -> [Line]? {
         if let rendered = try? page.renderedImage(maxPixel: 2400) {
@@ -79,7 +80,7 @@ enum PageText {
     /// 글자 줄을 위에서 아래로. 세로로 긴 이미지(웹툰 조각)는 폭의 2배 높이로 잘라 겹치게 읽는다
     /// (600×9000을 통째로 넘기면 Vision이 줄여서 보느라 한 줄도 못 읽었다 — 실측).
     static func recognize(_ image: CGImage, languages: [String] = PageText.languages,
-                          isCancelled: () -> Bool = { false }) -> [Line] {
+                          isCancelled: () -> Bool = { false }) -> [Line]? {
         let w = image.width, h = image.height
         guard w > 0, h > 0 else { return [] }
         let tile = w * 2
@@ -89,7 +90,8 @@ enum PageText {
         while !isCancelled() {
             let band = min(tile, h - y)
             if let part = image.cropping(to: CGRect(x: 0, y: y, width: w, height: band)) {
-                for var line in run(part, languages) where !out.suffix(8).contains(where: { $0.text == line.text }) {
+                guard let found = run(part, languages) else { return nil }
+                for var line in found where !out.suffix(8).contains(where: { $0.text == line.text }) {
                     // 띠 안의 위치를 쪽 전체 기준으로 옮긴다(겹친 띠에서 같은 줄이 두 번 나오면 앞의 것을 둔다).
                     line.box = CGRect(x: line.box.minX, y: (Double(y) + line.box.minY * Double(band)) / Double(h),
                                       width: line.box.width, height: line.box.height * Double(band) / Double(h))
@@ -102,13 +104,19 @@ enum PageText {
         return out
     }
 
-    private static func run(_ image: CGImage, _ languages: [String]) -> [Line] {
+    /// Vision이 실패하면 nil(한 앱 실행에서 쪽 82개가 연달아 빈 결과로 저장된 적이 있다 — 실패를 빈 쪽과 구별한다).
+    private static func run(_ image: CGImage, _ languages: [String]) -> [Line]? {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.recognitionLanguages = languages
         request.automaticallyDetectsLanguage = languages.first == "en-US"   // 한·일·중 맥이 아니면(다른 언어 만화일 수 있다)
         request.usesLanguageCorrection = true
-        do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch { return [] }
+        do { try VNImageRequestHandler(cgImage: image).perform([request]) } catch {
+            #if DEBUG
+            NSLog("PageText: Vision failed: %@", String(describing: error))
+            #endif
+            return nil
+        }
         return (request.results ?? []).compactMap { o in
             guard let c = o.topCandidates(1).first, c.confidence > 0.3 else { return nil }
             // Vision은 왼쪽 아래가 원점이다.
