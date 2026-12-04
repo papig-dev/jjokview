@@ -204,6 +204,58 @@ enum PageText {
         return (cs.map(\.string).joined(), cs.map(\.confidence).min() ?? 0)
     }
 
+    // MARK: - 복사용 대사
+
+    /// ⌘C로 복사할 대사. 인식한 줄을 말풍선 단위로 묶어 한 문장으로 잇고(말풍선 안 줄바꿈 없앰), 읽는 순서로 놓는다.
+    /// - 묶기: 위아래 간격이 줄 높이 정도 안이고 가로로 겹치는 줄끼리 한 말풍선.
+    /// - 순서: 세로로 겹치는 말풍선끼리 한 줄(행)로 보고 행 안에서는 읽기 방향(오른쪽→왼쪽 책은 오른쪽 먼저), 행은 위에서 아래.
+    ///   칸(패널) 경계는 모르므로 칸 배치가 복잡한 쪽에서는 순서가 틀릴 수 있다.
+    /// - 거르기: 숫자·기호 한두 자뿐인 조각(쪽 번호 등)은 뺀다.
+    /// 말풍선 사이는 빈 줄.
+    static func dialogue(_ lines: [Line], rightToLeft: Bool) -> String {
+        let kept = lines.filter { l in
+            let core = l.text.filter { $0.isLetter || $0.isNumber }
+            return !core.isEmpty && !(core.count <= 2 && core.allSatisfy(\.isNumber))
+        }
+        guard !kept.isEmpty else { return "" }
+        // 위치가 없는 줄(예전 저장분)은 묶지 않고 순서대로.
+        guard kept.allSatisfy({ $0.box.width > 0 && $0.box.height > 0 }) else { return kept.map(\.text).joined(separator: "\n") }
+
+        // 줄을 말풍선으로 묶는다(서로소 집합).
+        var parent = Array(kept.indices)
+        func root(_ i: Int) -> Int { var i = i; while parent[i] != i { parent[i] = parent[parent[i]]; i = parent[i] }; return i }
+        for i in kept.indices {
+            for j in kept.indices where j > i {
+                let a = kept[i].box, b = kept[j].box
+                let h = min(a.height, b.height)
+                let gap = max(a.minY, b.minY) - min(a.maxY, b.maxY)          // 음수면 위아래로 겹침
+                let overlapX = min(a.maxX, b.maxX) - max(a.minX, b.minX)
+                if gap <= h * 0.9, overlapX >= min(a.width, b.width) * 0.3 { parent[root(j)] = root(i) }
+            }
+        }
+        var bubbles: [Int: [Line]] = [:]
+        for i in kept.indices { bubbles[root(i), default: []].append(kept[i]) }
+        let groups: [(box: CGRect, text: String)] = bubbles.values.map { ls in
+            let sorted = ls.sorted { $0.box.minY < $1.box.minY }
+            let box = sorted.dropFirst().reduce(sorted[0].box) { $0.union($1.box) }
+            return (box, sorted.map { $0.text.trimmingCharacters(in: .whitespaces) }.joined(separator: " "))
+        }
+
+        // 행으로 나누고 행 안은 읽기 방향으로.
+        var rows: [[(box: CGRect, text: String)]] = []
+        for g in groups.sorted(by: { $0.box.minY < $1.box.minY }) {
+            if let last = rows.last, let span = last.map(\.box).reduce(nil, { (r: CGRect?, b) in r.map { $0.union(b) } ?? b }),
+               min(span.maxY, g.box.maxY) - max(span.minY, g.box.minY) >= min(g.box.height, span.height) * 0.4 {
+                rows[rows.count - 1].append(g)
+            } else {
+                rows.append([g])
+            }
+        }
+        return rows.flatMap { row in
+            row.sorted { rightToLeft ? $0.box.midX > $1.box.midX : $0.box.midX < $1.box.midX }.map(\.text)
+        }.joined(separator: "\n\n")
+    }
+
     // MARK: - 검색
 
     struct Hit: Equatable, Identifiable {

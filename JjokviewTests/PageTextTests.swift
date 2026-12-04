@@ -38,6 +38,24 @@ final class PageTextTests: XCTestCase {
         XCTAssertEqual(PageText.search("…!!", in: pages), [])
     }
 
+    /// 복사용 대사: 말풍선 안 줄은 한 문장으로 잇고, 같은 높이의 말풍선은 읽기 방향대로, 쪽 번호 같은 숫자 조각은 뺀다.
+    func testDialogueGroupsBubblesInReadingOrder() {
+        func line(_ t: String, x: Double, y: Double, w: Double = 0.25) -> PageText.Line {
+            PageText.Line(t, box: CGRect(x: x, y: y, width: w, height: 0.02))
+        }
+        let lines = [
+            line("왼쪽 위 말풍선", x: 0.1, y: 0.10), line("첫 줄 다음 줄", x: 0.1, y: 0.125),
+            line("오른쪽 위", x: 0.6, y: 0.12), line("말풍선입니다", x: 0.6, y: 0.145),
+            line("아래 말풍선", x: 0.4, y: 0.60),
+            line("42", x: 0.05, y: 0.95, w: 0.04),
+        ]
+        XCTAssertEqual(PageText.dialogue(lines, rightToLeft: false),
+                       "왼쪽 위 말풍선 첫 줄 다음 줄\n\n오른쪽 위 말풍선입니다\n\n아래 말풍선")
+        XCTAssertEqual(PageText.dialogue(lines, rightToLeft: true),
+                       "오른쪽 위 말풍선입니다\n\n왼쪽 위 말풍선 첫 줄 다음 줄\n\n아래 말풍선")
+        XCTAssertEqual(PageText.dialogue([line("7", x: 0.5, y: 0.9)], rightToLeft: false), "")
+    }
+
     /// 두 쪽 스캔을 반씩 볼 때 강조 상자는 그 반의 좌표로 바뀌고, 다른 반에 있으면 그리지 않는다.
     func testHighlightBoxesFollowSplitHalves() {
         let r = CGRect(x: 0.6, y: 0.2, width: 0.2, height: 0.1)

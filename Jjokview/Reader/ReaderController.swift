@@ -406,6 +406,7 @@ final class ReaderController: ObservableObject {
         let parts = settings.layout == .vertical ? [PagePart(page: currentPage, half: .full)] : currentView
         guard !parts.isEmpty else { return }
         let known = pageText.pages
+        let rightToLeft = settings.direction == .rightToLeft
         let pagesLabel = Set(parts.map(\.page)).sorted().map { String($0 + 1) }.joined(separator: "–")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var blocks: [String] = []
@@ -414,7 +415,7 @@ final class ReaderController: ObservableObject {
                 var lines = known.indices.contains(part.page) ? known[part.page] : nil
                 if lines == nil { lines = PageText.lines(of: book.pages[part.page]) }
                 let mine = (lines ?? []).filter { part.half == .full || SearchHighlightLayer.visible($0.box, in: part.half) != nil }
-                let text = mine.map(\.text).joined(separator: "\n")
+                let text = PageText.dialogue(mine, rightToLeft: rightToLeft)
                 if !text.isEmpty { blocks.append(text) }
             }
             DispatchQueue.main.async {
